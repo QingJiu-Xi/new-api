@@ -169,27 +169,11 @@ export function ApiKeysMutateDrawer({
         label: key,
         desc: info.desc ? translateServerText(t, info.desc) : key,
         ratio: info.ratio,
+        userSelectable: info.user_selectable !== false,
       })),
     [groupsData, t]
   )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
-  const availableAutoGroupNames = useMemo(
-    () => groups.filter((group) => group.value !== 'auto').map((g) => g.value),
-    [groups]
-  )
-  const globalAutoGroups = useMemo(() => {
-    const available = new Set(availableAutoGroupNames)
-    return (autoGroupsData?.data?.groups || []).filter((group) =>
-      available.has(group)
-    )
-  }, [autoGroupsData, availableAutoGroupNames])
-  const globalAutoGroupOptions = useMemo(() => {
-    const groupsByValue = new Map(groups.map((group) => [group.value, group]))
-    return globalAutoGroups.flatMap((group) => {
-      const option = groupsByValue.get(group)
-      return option ? [option] : []
-    })
-  }, [globalAutoGroups, groups])
   const maxAutoGroups =
     Number.isInteger(autoGroupsData?.data?.max_count) &&
     Number(autoGroupsData?.data?.max_count) > 0
@@ -204,6 +188,40 @@ export function ApiKeysMutateDrawer({
     resolver: zodResolver(schema),
     defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
   })
+  const selectedGroup = form.watch('group')
+  const groupPickerOptions = useMemo(
+    () =>
+      groups.filter(
+        (group) =>
+          group.userSelectable !== false ||
+          (isUpdate && group.value === selectedGroup)
+      ),
+    [groups, isUpdate, selectedGroup]
+  )
+  const selectableGroups = useMemo(
+    () => groups.filter((group) => group.userSelectable !== false),
+    [groups]
+  )
+  const availableAutoGroupNames = useMemo(
+    () =>
+      selectableGroups
+        .filter((group) => group.value !== 'auto')
+        .map((g) => g.value),
+    [selectableGroups]
+  )
+  const globalAutoGroups = useMemo(() => {
+    const available = new Set(availableAutoGroupNames)
+    return (autoGroupsData?.data?.groups || []).filter((group) =>
+      available.has(group)
+    )
+  }, [autoGroupsData, availableAutoGroupNames])
+  const globalAutoGroupOptions = useMemo(() => {
+    const groupsByValue = new Map(groups.map((group) => [group.value, group]))
+    return globalAutoGroups.flatMap((group) => {
+      const option = groupsByValue.get(group)
+      return option ? [option] : []
+    })
+  }, [globalAutoGroups, groups])
 
   // Load existing data when updating
   useEffect(() => {
@@ -267,16 +285,18 @@ export function ApiKeysMutateDrawer({
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
-  const selectedGroup = form.watch('group')
-
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
-    if (groups.length === 0) return
+    if (groupPickerOptions.length === 0) return
     const currentGroup = selectedGroup
-    if (currentGroup && !groups.some((g) => g.value === currentGroup)) {
+    if (
+      (currentGroup || (!isUpdate && isFormInitialized)) &&
+      !groupPickerOptions.some((group) => group.value === currentGroup)
+    ) {
       const fallback =
-        groups.find((g) => g.value === 'default')?.value ??
-        groups[0]?.value ??
+        groupPickerOptions.find((group) => group.value === 'default')?.value ??
+        groupPickerOptions.find((group) => group.value !== 'auto')?.value ??
+        groupPickerOptions[0]?.value ??
         ''
       form.setValue('group', fallback)
       if (currentGroup === 'auto') {
@@ -285,7 +305,7 @@ export function ApiKeysMutateDrawer({
         form.setValue('cross_group_retry', false)
       }
     }
-  }, [groups, form, selectedGroup])
+  }, [form, groupPickerOptions, isFormInitialized, isUpdate, selectedGroup])
 
   const onSubmit = async (data: ApiKeyFormValues) => {
     setIsSubmitting(true)
@@ -422,7 +442,7 @@ export function ApiKeysMutateDrawer({
                     <FormLabel>{t('Group')}</FormLabel>
                     <FormControl>
                       <ApiKeyGroupCombobox
-                        options={groups}
+                        options={groupPickerOptions}
                         value={field.value}
                         onValueChange={(group) => {
                           field.onChange(group)
@@ -460,7 +480,7 @@ export function ApiKeysMutateDrawer({
                         <AutoGroupOrderEditor
                           value={field.value}
                           mode={autoGroupsMode}
-                          options={groups}
+                          options={selectableGroups}
                           globalOptions={globalAutoGroupOptions}
                           maxCount={maxAutoGroups}
                           onChange={(value) => {

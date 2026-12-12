@@ -12,6 +12,18 @@ import (
 )
 
 func GetUserUsableGroups(userGroup string) map[string]string {
+	groupsCopy := GetUserSelectableGroups(userGroup)
+	if userGroup != "" {
+		// If userGroup is not user-selectable, retain it as the implicit model
+		// group, but do not expose it as an explicit token group choice.
+		if _, ok := groupsCopy[userGroup]; !ok {
+			groupsCopy[userGroup] = "User group"
+		}
+	}
+	return groupsCopy
+}
+
+func GetUserSelectableGroups(userGroup string) map[string]string {
 	groupsCopy := setting.GetUserUsableGroupsCopy()
 	if userGroup != "" {
 		specialSettings, b := ratio_setting.GetGroupRatioSetting().GroupSpecialUsableGroup.Get(userGroup)
@@ -32,11 +44,6 @@ func GetUserUsableGroups(userGroup string) map[string]string {
 				}
 			}
 		}
-		// 如果userGroup不在UserUsableGroups中，返回UserUsableGroups + userGroup。
-		// 描述是英文源文本，由 web 控制台翻译；管理员配置的描述原样显示。
-		if _, ok := groupsCopy[userGroup]; !ok {
-			groupsCopy[userGroup] = "User group"
-		}
 	}
 	return groupsCopy
 }
@@ -50,7 +57,8 @@ func IsUserSelectableGroup(userGroup, groupName string) bool {
 	if groupName == "" || groupName == "auto" {
 		return false
 	}
-	return GroupInUserUsableGroups(userGroup, groupName) && ratio_setting.ContainsGroupRatio(groupName)
+	_, ok := GetUserSelectableGroups(userGroup)[groupName]
+	return ok && ratio_setting.ContainsGroupRatio(groupName)
 }
 
 // GetUserAutoGroup 根据用户分组获取自动分组设置

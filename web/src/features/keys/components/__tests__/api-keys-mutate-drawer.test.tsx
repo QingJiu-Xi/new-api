@@ -49,7 +49,10 @@ const originalGet = apiClient.get
 const originalPost = apiClient.post
 let renderedDrawer: RenderedDrawer | null = null
 
-function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
+function installApiFixtures(
+  createdPayloads: Array<Record<string, unknown>>,
+  defaultGroupSelectable = true
+) {
   apiClient.get = async (url) => {
     switch (url) {
       case '/api/status':
@@ -61,9 +64,21 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
           data: {
             success: true,
             data: {
-              auto: { desc: 'Automatic routing', ratio: 'auto' },
-              default: { desc: 'Standard access', ratio: 1 },
-              vip: { desc: 'Priority access', ratio: 2 },
+              auto: {
+                desc: 'Automatic routing',
+                ratio: 'auto',
+                user_selectable: true,
+              },
+              default: {
+                desc: 'Standard access',
+                ratio: 1,
+                user_selectable: defaultGroupSelectable,
+              },
+              vip: {
+                desc: 'Priority access',
+                ratio: 2,
+                user_selectable: true,
+              },
             },
           },
         }
@@ -86,7 +101,9 @@ function installApiFixtures(createdPayloads: Array<Record<string, unknown>>) {
   }
 }
 
-async function renderCreateDrawer(): Promise<void> {
+async function renderCreateDrawer(
+  defaultGroupSelectable = true
+): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -106,9 +123,21 @@ async function renderCreateDrawer(): Promise<void> {
     {
       success: true,
       data: {
-        auto: { desc: 'Automatic routing', ratio: 'auto' },
-        default: { desc: 'Standard access', ratio: 1 },
-        vip: { desc: 'Priority access', ratio: 2 },
+        auto: {
+          desc: 'Automatic routing',
+          ratio: 'auto',
+          user_selectable: true,
+        },
+        default: {
+          desc: 'Standard access',
+          ratio: 1,
+          user_selectable: defaultGroupSelectable,
+        },
+        vip: {
+          desc: 'Priority access',
+          ratio: 2,
+          user_selectable: true,
+        },
       },
     },
     { updatedAt: freshAt }
@@ -278,6 +307,24 @@ describe('API keys mutate drawer Auto group integration', () => {
     fireEvent.click(findButton('Save changes', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(1))
     expect(createdPayloads[0]?.auto_groups).toEqual(['vip'])
+  })
+
+  test('hides a non-selectable group from the create-key group picker', async () => {
+    installApiFixtures([], false)
+    await renderCreateDrawer(false)
+
+    const groupTrigger = getControlByLabel('Group')
+    fireEvent.click(groupTrigger)
+
+    const options = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
+    ]
+    expect(
+      options.some((option) => option.textContent?.includes('Standard access'))
+    ).toBe(false)
+    expect(
+      options.some((option) => option.textContent?.includes('Priority access'))
+    ).toBe(true)
   })
 })
 

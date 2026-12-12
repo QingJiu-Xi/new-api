@@ -102,6 +102,7 @@
     "{{name}} failed: {{error}}": "{{name}} 运行失败：{{error}}",
     "{{name}} stops processing requests, including on channels that added it.": "{{name}} 将停止处理请求，包括添加了它的渠道。",
     "{{name}}: {{reason}}": "{{name}}：{{reason}}",
+    "{{on}} of {{total}} on": "已开启 {{on}}/{{total}}",
     "{{operation}} (ID: {{id}})": "{{operation}}（ID: {{id}}）",
     "{{percent}}% OFF": "优惠 {{percent}}%",
     "{{percent}}% used": "已用 {{percent}}%",
@@ -5026,6 +5027,7 @@
     "Plugin login failed: {{error}}": "插件登录失败：{{error}}",
     "Plugin metadata": "插件元数据",
     "Plugin metadata contains an unknown field \"{{field}}\". If this plugin was downloaded from the official marketplace, it may require a newer version of new-api. Try updating new-api and installing the plugin again.": "插件元数据包含未知字段“{{field}}”。如果插件来自官方市场，可能需要更高版本的 new-api。请尝试更新 new-api 后重新安装插件。",
+    "Plugin routes": "插件路由",
     "Plugin sandbox": "插件沙盒",
     "Plugin saved, activation required": "插件已保存，待激活",
     "Plugin setting updated": "插件设置已更新",
@@ -6937,6 +6939,7 @@
     "Token Endpoint (Optional)": "Token 端点（可选）",
     "Token estimator": "Token 估算器",
     "Token group": "令牌分组",
+    "Token group {{group}} is unavailable or unauthorized": "令牌分组 {{group}} 不可用或无权访问",
     "Token has expired and cannot be enabled. Please modify the expiration time or set it to never expire": "令牌已过期，无法启用，请先修改令牌过期时间，或者设置为永不过期",
     "Token has no group": "令牌未设置分组",
     "Token ID": "令牌 ID",
@@ -7816,8 +7819,6 @@
     "Zhipu": "智谱",
     "Zhipu GLM": "智谱GLM",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放",
-    "Plugin routes": "插件路由",
-    "{{on}} of {{total}} on": "已开启 {{on}}/{{total}}"
+    "Zoom": "缩放"
   }
 }

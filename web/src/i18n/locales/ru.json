@@ -102,6 +102,7 @@
     "{{name}} failed: {{error}}": "Сбой {{name}}: {{error}}",
     "{{name}} stops processing requests, including on channels that added it.": "{{name}} перестанет обрабатывать запросы, в том числе на каналах, которые его добавили.",
     "{{name}}: {{reason}}": "{{name}}: {{reason}}",
+    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}",
     "{{operation}} (ID: {{id}})": "{{operation}} (ID: {{id}})",
     "{{percent}}% OFF": "Скидка {{percent}}%",
     "{{percent}}% used": "Использовано {{percent}}%",
@@ -5026,6 +5027,7 @@
     "Plugin login failed: {{error}}": "Не удалось войти через плагин: {{error}}",
     "Plugin metadata": "Метаданные плагина",
     "Plugin metadata contains an unknown field \"{{field}}\". If this plugin was downloaded from the official marketplace, it may require a newer version of new-api. Try updating new-api and installing the plugin again.": "Метаданные плагина содержат неизвестное поле «{{field}}». Если плагин загружен из официального маркетплейса, ему может требоваться более новая версия new-api. Обновите new-api и установите плагин заново.",
+    "Plugin routes": "Маршруты плагина",
     "Plugin sandbox": "Песочница плагина",
     "Plugin saved, activation required": "Плагин сохранён, требуется активация",
     "Plugin setting updated": "Настройка плагинов обновлена",
@@ -6937,6 +6939,7 @@
     "Token Endpoint (Optional)": "Конечная точка токена (необязательно)",
     "Token estimator": "Оценка токенов",
     "Token group": "Группа токена",
+    "Token group {{group}} is unavailable or unauthorized": "Группа токена {{group}} недоступна или нет прав доступа",
     "Token has expired and cannot be enabled. Please modify the expiration time or set it to never expire": "Срок действия токена истёк, включить его нельзя. Измените время истечения или сделайте его бессрочным",
     "Token has no group": "У токена нет группы",
     "Token ID": "ID токена",
@@ -7816,8 +7819,6 @@
     "Zhipu": "Zhipu",
     "Zhipu GLM": "Zhipu GLM",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom",
-    "Plugin routes": "Маршруты плагина",
-    "{{on}} of {{total}} on": "Включено {{on}} из {{total}}"
+    "Zoom": "Zoom"
   }
 }

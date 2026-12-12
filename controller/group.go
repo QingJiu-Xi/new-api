@@ -35,15 +35,17 @@ func GetUserGroups(c *gin.Context) {
 		// UserUsableGroups contains the groups that the user can use
 		if desc, ok := userUsableGroups[groupName]; ok {
 			usableGroups[groupName] = map[string]any{
-				"ratio": service.GetUserGroupRatio(userGroup, groupName),
-				"desc":  desc,
+				"ratio":           service.GetUserGroupRatio(userGroup, groupName),
+				"desc":            desc,
+				"user_selectable": service.IsUserSelectableGroup(userGroup, groupName),
 			}
 		}
 	}
 	if _, ok := userUsableGroups["auto"]; ok {
 		usableGroups["auto"] = map[string]any{
-			"ratio": "auto",
-			"desc":  setting.GetUsableGroupDescription("auto"),
+			"ratio":           "auto",
+			"desc":            setting.GetUsableGroupDescription("auto"),
+			"user_selectable": true,
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{

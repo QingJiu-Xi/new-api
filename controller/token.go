@@ -333,6 +333,21 @@ func AddToken(c *gin.Context) {
 		common.ApiErrorT(c, "Maximum number of tokens reached ({{max}})", map[string]any{"max": maxTokens})
 		return
 	}
+	if token.Group != "auto" {
+		userGroup, err := getTokenRequestUserGroup(c)
+		if err != nil {
+			common.ApiError(c, err)
+			return
+		}
+		group := token.Group
+		if group == "" {
+			group = userGroup
+		}
+		if !service.IsUserSelectableGroup(userGroup, group) {
+			common.ApiErrorT(c, "Token group {{group}} is unavailable or unauthorized", map[string]any{"group": group})
+			return
+		}
+	}
 	if token.Group == "auto" {
 		if !setTokenAutoGroups(c, &token, request.AutoGroups.Groups) {
 			return
@@ -448,6 +463,21 @@ func UpdateToken(c *gin.Context) {
 	if statusOnly != "" {
 		cleanToken.Status = token.Status
 	} else {
+		if token.Group != "auto" && token.Group != cleanToken.Group {
+			userGroup, err := getTokenRequestUserGroup(c)
+			if err != nil {
+				common.ApiError(c, err)
+				return
+			}
+			group := token.Group
+			if group == "" {
+				group = userGroup
+			}
+			if !service.IsUserSelectableGroup(userGroup, group) {
+				common.ApiErrorT(c, "Token group {{group}} is unavailable or unauthorized", map[string]any{"group": group})
+				return
+			}
+		}
 		// If you add more fields, please also update token.Update()
 		cleanToken.Name = token.Name
 		cleanToken.ExpiredTime = token.ExpiredTime

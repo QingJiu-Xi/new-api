@@ -232,3 +232,75 @@ func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) 
 	assert.Equal(t, []string{"vip", "default"}, data.Groups)
 	assert.Equal(t, 1, data.MaxCount)
 }
+
+func TestGetUserGroupsMarksImplicitNonSelectableGroup(t *testing.T) {
+	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"vip":"VIP"}`))
+	user := setupTokenAutoGroupsControllerTest(t)
+
+	ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/user/self/groups", nil, user.Id)
+	GetUserGroups(ctx)
+
+	response := decodeAPIResponse(t, recorder)
+	require.True(t, response.Success, response.Message)
+	var data map[string]map[string]any
+	require.NoError(t, common.Unmarshal(response.Data, &data))
+	assert.Equal(t, false, data["default"]["user_selectable"])
+	assert.Equal(t, true, data["vip"]["user_selectable"])
+}
+
+func TestAddTokenRejectsNonSelectableGroup(t *testing.T) {
+	for _, group := range []string{"default", "", "missing"} {
+		t.Run("group="+group, func(t *testing.T) {
+			configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"vip":"VIP"}`))
+			user := setupTokenAutoGroupsControllerTest(t)
+			request := baseAutoTokenRequest("non-selectable-group")
+			request["group"] = group
+
+			ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPost, "/api/token/", request, user.Id)
+			AddToken(ctx)
+
+			assert.False(t, decodeAPIResponse(t, recorder).Success)
+			var count int64
+			require.NoError(t, model.DB.Model(&model.Token{}).Count(&count).Error)
+			assert.Zero(t, count)
+		})
+	}
+}
+
+func TestUpdateTokenRespectsSelectableGroupsWithoutChangingExistingAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		name, originalGroup, requestedGroup string
+		success                             bool
+	}{
+		{name: "reject switching to hidden group", originalGroup: "vip", requestedGroup: "default"},
+		{name: "reject implicit hidden group", originalGroup: "vip", requestedGroup: ""},
+		{name: "preserve existing hidden group", originalGroup: "default", requestedGroup: "default", success: true},
+		{name: "allow selectable group", originalGroup: "default", requestedGroup: "vip", success: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
+			require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"vip":"VIP"}`))
+			user := setupTokenAutoGroupsControllerTest(t)
+			token := seedToken(t, model.DB, user.Id, "existing", "existing-key")
+			token.Group = tc.originalGroup
+			require.NoError(t, model.DB.Save(token).Error)
+			request := baseAutoTokenRequest("renamed")
+			request["id"], request["group"] = token.Id, tc.requestedGroup
+			ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodPut, "/api/token/", request, user.Id)
+			UpdateToken(ctx)
+			response := decodeAPIResponse(t, recorder)
+			require.Equal(t, tc.success, response.Success, response.Message)
+			var updated model.Token
+			require.NoError(t, model.DB.First(&updated, token.Id).Error)
+			if tc.success {
+				assert.Equal(t, tc.requestedGroup, updated.Group)
+				assert.Equal(t, "renamed", updated.Name)
+			} else {
+				assert.Equal(t, tc.originalGroup, updated.Group)
+				assert.Equal(t, "existing", updated.Name)
+			}
+		})
+	}
+}
