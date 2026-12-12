@@ -46,13 +46,19 @@ const options: ApiKeyGroupOption[] = [
   { value: 'custom', label: 'Custom', desc: 'Mistral service' },
   { value: 'bundle', label: 'GPT + Claude' },
   { value: 'route-1', label: 'Route 1', desc: 'Qwen direct' },
-  { value: 'auto', label: 'Auto' },
+  {
+    value: 'auto',
+    label: 'Auto',
+    desc: 'Automatic routing',
+    ratio: 'auto',
+  },
   { value: 'hidden', label: 'GPT hidden', userSelectable: false },
 ]
 
 function Harness(props: {
   options?: ApiKeyGroupOption[]
   onChange?: (value: string) => void
+  includeAuto?: boolean
 }) {
   const [value, setValue] = useState('gpt-pro')
   return (
@@ -60,6 +66,7 @@ function Harness(props: {
       <ApiKeyGroupPicker
         options={props.options ?? options}
         value={value}
+        includeAuto={props.includeAuto}
         onValueChange={(next) => {
           setValue(next)
           props.onChange?.(next)
@@ -70,6 +77,14 @@ function Harness(props: {
 }
 
 describe('Specified API key group picker', () => {
+  test('lays out four group cards per row on desktop', () => {
+    render(<Harness />)
+
+    expect(screen.getByRole('group', { name: 'Select a group' })).toHaveClass(
+      'lg:grid-cols-4'
+    )
+  })
+
   test.each([
     [
       'All',
@@ -147,6 +162,28 @@ describe('Specified API key group picker', () => {
     expect(screen.getByText('No group found.')).toBeVisible()
     expect(
       screen.queryByRole('group', { name: 'Select a group' })
+    ).not.toBeInTheDocument()
+  })
+
+  test('shows Auto as a selectable card on All while keeping it out of model categories', () => {
+    render(<Harness includeAuto />)
+
+    const groupCards = screen.getByRole('group', { name: 'Select a group' })
+    expect(
+      within(groupCards).getByRole('button', { name: 'Auto' })
+    ).toHaveTextContent('Automatic routing')
+
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Group category' })).getByRole(
+        'button',
+        { name: 'Other models' }
+      )
+    )
+    expect(
+      within(screen.getByRole('group', { name: 'Select a group' })).queryByRole(
+        'button',
+        { name: 'Auto' }
+      )
     ).not.toBeInTheDocument()
   })
 })

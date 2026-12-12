@@ -200,7 +200,7 @@ function findButton(text: string, required = true): HTMLButtonElement | null {
 }
 
 function getControlByLabel(labelText: 'Name' | 'Quantity'): HTMLInputElement
-function getControlByLabel(labelText: 'Group'): HTMLButtonElement
+function getControlByLabel(labelText: 'Group'): HTMLElement
 function getControlByLabel(labelText: 'Auto group order'): HTMLElement
 function getControlByLabel(labelText: string): HTMLElement {
   const label = [...document.querySelectorAll<HTMLLabelElement>('label')].find(
@@ -269,6 +269,11 @@ describe('API keys mutate drawer specified group creation', () => {
     await renderCreateDrawer()
 
     expect(screen.getByRole('group', { name: 'Group category' })).toBeVisible()
+    expect(
+      document
+        .querySelector('[data-slot="sheet-content"]')
+        ?.classList.contains('sm:!max-w-[60vw]')
+    ).toBe(true)
     expect(
       screen.queryByRole('combobox', { name: 'Group' })
     ).not.toBeInTheDocument()
@@ -360,19 +365,28 @@ describe('Existing Auto API keys', () => {
       </QueryClientProvider>
     )
     await waitFor(() => expect(findButton('Save changes', true)).toBeEnabled())
+    expect(
+      document
+        .querySelector('[data-slot="sheet-content"]')
+        ?.classList.contains('sm:!max-w-[60vw]')
+    ).toBe(true)
+    const autoCard = screen.getByRole('button', { name: 'auto' })
+    expect(autoCard).toHaveAttribute('aria-pressed', 'true')
+    expect(autoCard).toHaveTextContent('Automatic routing')
     expect(findButton('Restore global Auto', true)).toBeDisabled()
     fireEvent.click(
       within(getControlByLabel('Auto group order')).getByRole('combobox')
     )
     fireEvent.click(screen.getByRole('option', { name: /Priority access/ }))
     expect(screen.getByRole('button', { name: 'Remove vip' })).toBeVisible()
-    fireEvent.click(getControlByLabel('Group'))
-    fireEvent.click(screen.getByRole('option', { name: /Standard access/ }))
+    const vipCard = screen.getByRole('button', { name: 'vip' })
+    expect(vipCard).toHaveTextContent('Priority access')
+    expect(within(vipCard).getByText('2x')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'default' }))
     expect(
       screen.queryByRole('button', { name: 'Remove vip' })
     ).not.toBeInTheDocument()
-    fireEvent.click(getControlByLabel('Group'))
-    fireEvent.click(screen.getByRole('option', { name: /Automatic routing/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'auto' }))
     expect(screen.getByRole('button', { name: 'Remove vip' })).toBeVisible()
     fireEvent.click(findButton('Save changes', true))
     await waitFor(() =>

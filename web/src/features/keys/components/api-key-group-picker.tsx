@@ -52,10 +52,19 @@ type ApiKeyGroupPickerProps = Omit<ComponentProps<'div'>, 'onChange'> & {
   options: ApiKeyGroupOption[]
   value?: string
   onValueChange: (value: string) => void
+  includeAuto?: boolean
+  ariaLabel?: string
 }
 
 export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
-  const { options, value, onValueChange, ...rootProps } = props
+  const {
+    options,
+    value,
+    onValueChange,
+    includeAuto = false,
+    ariaLabel,
+    ...rootProps
+  } = props
   const { t } = useTranslation()
   const [category, setCategory] = useState<Category>('all')
   const [search, setSearch] = useState('')
@@ -73,9 +82,14 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
     () =>
       options
         .filter(
-          (option) => option.value !== 'auto' && option.userSelectable !== false
+          (option) =>
+            option.userSelectable !== false &&
+            (includeAuto || option.value !== 'auto')
         )
         .map((option) => {
+          if (option.value === 'auto') {
+            return { option, categories: [], isAuto: true }
+          }
           const patterns = Object.entries(categoryPatterns)
           let matches = patterns.filter(([, pattern]) =>
             pattern.test(`${option.value} ${option.label}`)
@@ -85,16 +99,20 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
               pattern.test(option.desc || '')
             )
           }
-          return { option, categories: matches.map(([key]) => key) }
+          return {
+            option,
+            categories: matches.map(([key]) => key),
+            isAuto: false,
+          }
         }),
-    [options]
+    [options, includeAuto]
   )
   const query = search.trim().toLowerCase()
   const filteredOptions = categorizedOptions.filter((item) => {
     const matchesCategory =
       category === 'all' ||
       item.categories.includes(category) ||
-      (category === 'other' && item.categories.length === 0)
+      (category === 'other' && !item.isAuto && item.categories.length === 0)
     return (
       matchesCategory &&
       `${item.option.value} ${item.option.label} ${item.option.desc || ''}`
@@ -107,7 +125,7 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
   return (
     <div
       role='group'
-      aria-label={t('Specified group')}
+      aria-label={ariaLabel ?? t('Specified group')}
       {...rootProps}
       className={cn('min-w-0 space-y-3', rootProps.className)}
     >
@@ -149,7 +167,7 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
         <div
           role='group'
           aria-label={t('Select a group')}
-          className='grid max-h-96 grid-cols-1 gap-3 overflow-y-auto p-1 sm:grid-cols-2 md:grid-cols-3'
+          className='grid max-h-96 grid-cols-1 gap-3 overflow-y-auto p-1 sm:grid-cols-2 lg:grid-cols-4'
         >
           {filteredOptions.map(({ option }) => (
             <Button

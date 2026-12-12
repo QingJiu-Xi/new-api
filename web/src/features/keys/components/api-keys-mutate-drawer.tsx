@@ -87,10 +87,7 @@ import {
   transformApiKeyToFormDefaults,
 } from '../lib'
 import type { ApiKey } from '../types'
-import {
-  ApiKeyGroupCombobox,
-  type ApiKeyGroupOption,
-} from './api-key-group-combobox'
+import type { ApiKeyGroupOption } from './api-key-group-combobox'
 import { ApiKeyGroupPicker } from './api-key-group-picker'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
@@ -389,11 +386,7 @@ export function ApiKeysMutateDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className={sideDrawerContentClassName(
-          isUpdate
-            ? 'max-w-none sm:!max-w-[620px]'
-            : 'max-w-none sm:!max-w-[860px]'
-        )}
+        className={sideDrawerContentClassName('max-w-none sm:!max-w-[60vw]')}
       >
         <SheetHeader className={sideDrawerHeaderClassName()}>
           <SheetTitle>
@@ -443,36 +436,18 @@ export function ApiKeysMutateDrawer({
                       {isUpdate ? t('Group') : t('Specified group')}
                     </FormLabel>
                     <FormControl>
-                      {isUpdate ? (
-                        <ApiKeyGroupCombobox
-                          options={groupPickerOptions}
-                          value={field.value}
-                          onValueChange={(group) => {
-                            field.onChange(group)
-                            if (group === 'auto') {
-                              form.setValue('cross_group_retry', true, {
-                                shouldDirty: true,
-                              })
-                              return
-                            }
-                            form.setValue('cross_group_retry', false, {
-                              shouldDirty: true,
-                            })
-                          }}
-                          placeholder={t('Select a group')}
-                        />
-                      ) : (
-                        <ApiKeyGroupPicker
-                          options={groupPickerOptions}
-                          value={field.value}
-                          onValueChange={(group) => {
-                            field.onChange(group)
-                            form.setValue('cross_group_retry', false, {
-                              shouldDirty: true,
-                            })
-                          }}
-                        />
-                      )}
+                      <ApiKeyGroupPicker
+                        options={groupPickerOptions}
+                        value={field.value}
+                        includeAuto={isUpdate}
+                        ariaLabel={isUpdate ? t('Group') : undefined}
+                        onValueChange={(group) => {
+                          field.onChange(group)
+                          form.setValue('cross_group_retry', group === 'auto', {
+                            shouldDirty: true,
+                          })
+                        }}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
