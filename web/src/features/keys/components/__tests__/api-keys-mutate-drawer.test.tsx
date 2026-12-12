@@ -16,7 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { ApiKey } from '../../types'
@@ -102,7 +109,12 @@ function installApiFixtures(
 }
 
 async function renderCreateDrawer(
-  defaultGroupSelectable = true
+  defaultGroupSelectable = true,
+  expectSaveEnabled = true,
+  groups?: Record<
+    string,
+    { desc: string; ratio: number | string; user_selectable?: boolean }
+  >
 ): Promise<void> {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -122,7 +134,7 @@ async function renderCreateDrawer(
     ['user-groups'],
     {
       success: true,
-      data: {
+      data: groups ?? {
         auto: {
           desc: 'Automatic routing',
           ratio: 'auto',
@@ -164,7 +176,12 @@ async function renderCreateDrawer(
   await waitFor(
     () => {
       const saveButton = findButton('Save changes', false)
-      expect(saveButton).toBeEnabled()
+      expect(document.querySelector('#api-key-form')).toHaveAttribute(
+        'aria-busy',
+        'false'
+      )
+      if (expectSaveEnabled) expect(saveButton).toBeEnabled()
+      else expect(saveButton).toBeDisabled()
     },
     { timeout: 1500 }
   )
@@ -210,20 +227,6 @@ function changeInput(input: HTMLInputElement, value: string): void {
   fireEvent.input(input, { target: { value } })
 }
 
-function selectComboboxOption(
-  trigger: HTMLButtonElement,
-  optionDescription: string
-): void {
-  fireEvent.click(trigger)
-  const option = [
-    ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-  ].find((candidate) => candidate.textContent?.includes(optionDescription))
-  if (!option) {
-    throw new Error(`Expected option containing "${optionDescription}"`)
-  }
-  fireEvent.click(option)
-}
-
 afterEach(() => {
   apiClient.get = originalGet
   apiClient.post = originalPost
@@ -234,100 +237,152 @@ afterEach(() => {
   }
 })
 
-describe('API keys mutate drawer Auto group integration', () => {
-  test('inherits the root Auto order and sends an empty override for every batch-created key', async () => {
+describe('API keys mutate drawer specified group creation', () => {
+  test('disables saving when the server returns no selectable specified group', async () => {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    const getFixture = apiClient.get
+    apiClient.get = async (url) =>
+      url === '/api/user/self/groups'
+        ? {
+            data: {
+              success: true,
+              data: { auto: { desc: 'Automatic routing', ratio: 'auto' } },
+            },
+          }
+        : getFixture(url)
+    await renderCreateDrawer(true, false, {
+      auto: { desc: 'Automatic routing', ratio: 'auto' },
+    })
+    expect(screen.getByText('No group found.')).toBeVisible()
+    changeInput(getControlByLabel('Name'), 'unavailable')
+    const form = getControlByLabel('Name').form
+    if (!form) throw new Error('Expected API key form')
+    fireEvent.submit(form)
+    await screen.findByText('Select a group')
+    expect(payloads).toEqual([])
+  })
+
+  test('shows categories directly and submits the selected group for every batch-created key', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
     installApiFixtures(createdPayloads)
     await renderCreateDrawer()
 
-    const groupTrigger = getControlByLabel('Group')
-    expect(groupTrigger.textContent?.includes('auto')).toBe(true)
+    expect(screen.getByRole('group', { name: 'Group category' })).toBeVisible()
     expect(
-      document.body.textContent?.includes(
-        'Using the complete global Auto order (2 groups)'
-      )
-    ).toBe(true)
-    expect(
-      [
-        ...document.querySelectorAll('[data-slot="global-auto-order-name"]'),
-      ].map((item) => item.textContent)
-    ).toEqual(['vip', 'default'])
-    expect(findButton('Restore global Auto', true).disabled).toBe(true)
-
+      screen.queryByRole('combobox', { name: 'Group' })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto group order')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'default' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'vip' }))
     changeInput(getControlByLabel('Name'), 'batch')
     changeInput(getControlByLabel('Quantity'), '2')
     fireEvent.click(findButton('Save changes', true))
     await waitFor(() => expect(createdPayloads).toHaveLength(2))
-
-    expect(createdPayloads.length).toBe(2)
     expect(createdPayloads[0]?.name).toBe('batch')
     for (const payload of createdPayloads) {
-      expect(payload.group).toBe('auto')
+      expect(payload.group).toBe('vip')
       expect(payload.auto_groups).toEqual([])
-      expect(payload.cross_group_retry).toBe(true)
+      expect(payload.cross_group_retry).toBe(false)
     }
   })
 
-  test('preserves an unsaved custom order and mode after Auto to ordinary to Auto changes', async () => {
+  test('hides non-selectable and Auto groups and defaults to an available specified group', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
-    installApiFixtures(createdPayloads)
-    await renderCreateDrawer()
-
-    const autoOrderControl = getControlByLabel('Auto group order')
-    const addGroupTrigger = autoOrderControl.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]'
-    )
-    if (!addGroupTrigger) {
-      throw new Error('Expected Auto group order combobox')
-    }
-    selectComboboxOption(addGroupTrigger, 'Priority access')
-
-    expect(
-      document.querySelector('button[aria-label="Remove vip"]')
-    ).toBeTruthy()
-    expect(document.body.textContent?.includes('1 / 3 groups selected')).toBe(
-      true
-    )
-    expect(findButton('Restore global Auto', true).disabled).toBe(false)
-
-    const groupTrigger = getControlByLabel('Group')
-    selectComboboxOption(groupTrigger, 'Standard access')
-    expect(document.querySelector('button[aria-label="Remove vip"]')).toBe(null)
-    selectComboboxOption(groupTrigger, 'Automatic routing')
-
-    expect(
-      document.querySelector('button[aria-label="Remove vip"]')
-    ).toBeTruthy()
-    expect(document.body.textContent?.includes('1 / 3 groups selected')).toBe(
-      true
-    )
-    expect(findButton('Restore global Auto', true).disabled).toBe(false)
-
-    changeInput(getControlByLabel('Name'), 'custom')
-    fireEvent.click(findButton('Save changes', true))
-    await waitFor(() => expect(createdPayloads).toHaveLength(1))
-    expect(createdPayloads[0]?.auto_groups).toEqual(['vip'])
-  })
-
-  test('hides a non-selectable group from the create-key group picker', async () => {
-    installApiFixtures([], false)
+    installApiFixtures(createdPayloads, false)
     await renderCreateDrawer(false)
 
-    const groupTrigger = getControlByLabel('Group')
-    fireEvent.click(groupTrigger)
-
-    const options = [
-      ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
-    ]
     expect(
-      options.some((option) => option.textContent?.includes('Standard access'))
-    ).toBe(false)
+      screen.queryByRole('button', { name: 'default' })
+    ).not.toBeInTheDocument()
     expect(
-      options.some((option) => option.textContent?.includes('Priority access'))
-    ).toBe(true)
+      screen.queryByRole('button', { name: 'auto' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'vip' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    changeInput(getControlByLabel('Name'), 'specified')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(createdPayloads).toHaveLength(1))
+    expect(createdPayloads[0]?.group).toBe('vip')
   })
 })
 
+describe('Existing Auto API keys', () => {
+  test('preserves an unsaved custom order after switching to a specified group and back', async () => {
+    installApiFixtures([])
+    const row: ApiKey = {
+      id: 3,
+      name: 'existing-auto',
+      key: '',
+      status: 1,
+      remain_quota: 0,
+      used_quota: 0,
+      unlimited_quota: true,
+      expired_time: -1,
+      created_time: 1,
+      accessed_time: 0,
+      group: 'auto',
+      auto_groups: [],
+      cross_group_retry: true,
+      model_limits_enabled: false,
+      model_limits: '',
+      allow_ips: '',
+      allow_user_quota_query: true,
+    }
+    const getFixture = apiClient.get
+    apiClient.get = async (url) =>
+      url === '/api/token/3'
+        ? { data: { success: true, data: row } }
+        : getFixture(url)
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderedDrawer = { queryClient }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <ApiKeysProvider>
+            <ApiKeysMutateDrawer
+              open
+              currentRow={row}
+              onOpenChange={() => undefined}
+            />
+          </ApiKeysProvider>
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(findButton('Save changes', true)).toBeEnabled())
+    expect(findButton('Restore global Auto', true)).toBeDisabled()
+    fireEvent.click(
+      within(getControlByLabel('Auto group order')).getByRole('combobox')
+    )
+    fireEvent.click(screen.getByRole('option', { name: /Priority access/ }))
+    expect(screen.getByRole('button', { name: 'Remove vip' })).toBeVisible()
+    fireEvent.click(getControlByLabel('Group'))
+    fireEvent.click(screen.getByRole('option', { name: /Standard access/ }))
+    expect(
+      screen.queryByRole('button', { name: 'Remove vip' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(getControlByLabel('Group'))
+    fireEvent.click(screen.getByRole('option', { name: /Automatic routing/ }))
+    expect(screen.getByRole('button', { name: 'Remove vip' })).toBeVisible()
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith(
+        '/api/token/',
+        expect.objectContaining({ group: 'auto', auto_groups: ['vip'] })
+      )
+    )
+  })
+})
 describe('API key expiry across editing sessions', () => {
   test.each(['close', 'save'] as const)(
     'keeps an uncached key non-expiring after %s of a key with an expiry',

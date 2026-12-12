@@ -63,7 +63,6 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { RelatedPolicyLink } from '@/features/system-settings/request-policies/related-policy-link'
-import { useStatus } from '@/hooks/use-status'
 import { getUserModels, getUserGroups } from '@/lib/api'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { handleServerError } from '@/lib/handle-server-error'
@@ -92,6 +91,7 @@ import {
   ApiKeyGroupCombobox,
   type ApiKeyGroupOption,
 } from './api-key-group-combobox'
+import { ApiKeyGroupPicker } from './api-key-group-picker'
 import { useApiKeys } from './api-keys-provider'
 import { AutoGroupOrderEditor } from './auto-group-order-editor'
 
@@ -110,13 +110,11 @@ export function ApiKeysMutateDrawer({
   const isUpdate = !!currentRow
   const currentRowId = currentRow?.id
   const { triggerRefresh } = useApiKeys()
-  const { status, loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [initializedTarget, setInitializedTarget] = useState<string | null>(
     null
   )
-  const defaultUseAutoGroup = status?.default_use_auto_group === true
 
   // Fetch models
   const { data: modelsData } = useQuery({
@@ -157,7 +155,7 @@ export function ApiKeysMutateDrawer({
   } = useQuery({
     queryKey: ['token-auto-groups'],
     queryFn: async () => requireServerSuccess(await getTokenAutoGroups()),
-    enabled: open,
+    enabled: open && isUpdate,
     staleTime: 0,
   })
 
@@ -173,7 +171,6 @@ export function ApiKeysMutateDrawer({
       })),
     [groupsData, t]
   )
-  const backendHasAuto = groups.some((g) => g.value === 'auto')
   const maxAutoGroups =
     Number.isInteger(autoGroupsData?.data?.max_count) &&
     Number(autoGroupsData?.data?.max_count) > 0
@@ -186,14 +183,15 @@ export function ApiKeysMutateDrawer({
 
   const form = useForm<ApiKeyFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
+    defaultValues: getApiKeyFormDefaultValues(false),
   })
   const selectedGroup = form.watch('group')
   const groupPickerOptions = useMemo(
     () =>
       groups.filter(
         (group) =>
-          group.userSelectable !== false ||
+          (group.userSelectable !== false &&
+            (isUpdate || group.value !== 'auto')) ||
           (isUpdate && group.value === selectedGroup)
       ),
     [groups, isUpdate, selectedGroup]
@@ -226,22 +224,18 @@ export function ApiKeysMutateDrawer({
   // Load existing data when updating
   useEffect(() => {
     if (!open) {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
-      )
+      form.reset(getApiKeyFormDefaultValues(false))
       setInitializedTarget(null)
       return
     }
     if (
       !groupsFetched ||
       groupsFetching ||
-      !autoGroupsFetched ||
-      autoGroupsFetching
+      (isUpdate && (!autoGroupsFetched || autoGroupsFetching))
     ) {
       return
     }
     if (isUpdate && (!apiKeyFetched || apiKeyFetching)) return
-    if (!isUpdate && statusLoading) return
 
     const target = isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
     if (initializedTarget === target) return
@@ -257,9 +251,7 @@ export function ApiKeysMutateDrawer({
         setInitializedTarget(target)
       }
     } else {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
-      )
+      form.reset(getApiKeyFormDefaultValues(false))
       setInitializedTarget(target)
     }
   }, [
@@ -267,9 +259,6 @@ export function ApiKeysMutateDrawer({
     isUpdate,
     currentRow,
     form,
-    defaultUseAutoGroup,
-    statusLoading,
-    backendHasAuto,
     groupsFetched,
     groupsFetching,
     autoGroupsFetched,
@@ -308,6 +297,13 @@ export function ApiKeysMutateDrawer({
   }, [form, groupPickerOptions, isFormInitialized, isUpdate, selectedGroup])
 
   const onSubmit = async (data: ApiKeyFormValues) => {
+    if (
+      !isUpdate &&
+      !groupPickerOptions.some((group) => group.value === data.group)
+    ) {
+      form.setError('group', { message: t('Select a group') })
+      return
+    }
     setIsSubmitting(true)
     try {
       const basePayload = transformFormDataToPayload(data)
@@ -393,7 +389,11 @@ export function ApiKeysMutateDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        className={sideDrawerContentClassName('max-w-none sm:!max-w-[620px]')}
+        className={sideDrawerContentClassName(
+          isUpdate
+            ? 'max-w-none sm:!max-w-[620px]'
+            : 'max-w-none sm:!max-w-[860px]'
+        )}
       >
         <SheetHeader className={sideDrawerHeaderClassName()}>
           <SheetTitle>
@@ -439,25 +439,40 @@ export function ApiKeysMutateDrawer({
                 name='group'
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>{t('Group')}</FormLabel>
+                    <FormLabel>
+                      {isUpdate ? t('Group') : t('Specified group')}
+                    </FormLabel>
                     <FormControl>
-                      <ApiKeyGroupCombobox
-                        options={groupPickerOptions}
-                        value={field.value}
-                        onValueChange={(group) => {
-                          field.onChange(group)
-                          if (group === 'auto') {
-                            form.setValue('cross_group_retry', true, {
+                      {isUpdate ? (
+                        <ApiKeyGroupCombobox
+                          options={groupPickerOptions}
+                          value={field.value}
+                          onValueChange={(group) => {
+                            field.onChange(group)
+                            if (group === 'auto') {
+                              form.setValue('cross_group_retry', true, {
+                                shouldDirty: true,
+                              })
+                              return
+                            }
+                            form.setValue('cross_group_retry', false, {
                               shouldDirty: true,
                             })
-                            return
-                          }
-                          form.setValue('cross_group_retry', false, {
-                            shouldDirty: true,
-                          })
-                        }}
-                        placeholder={t('Select a group')}
-                      />
+                          }}
+                          placeholder={t('Select a group')}
+                        />
+                      ) : (
+                        <ApiKeyGroupPicker
+                          options={groupPickerOptions}
+                          value={field.value}
+                          onValueChange={(group) => {
+                            field.onChange(group)
+                            form.setValue('cross_group_retry', false, {
+                              shouldDirty: true,
+                            })
+                          }}
+                        />
+                      )}
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -807,7 +822,11 @@ export function ApiKeysMutateDrawer({
           <Button
             type='button'
             onClick={form.handleSubmit(onSubmit, onInvalid)}
-            disabled={!isFormInitialized || isSubmitting}
+            disabled={
+              !isFormInitialized ||
+              isSubmitting ||
+              (!isUpdate && groupPickerOptions.length === 0)
+            }
             className='w-full sm:w-auto'
           >
             {isSubmitting ? t('Saving...') : t('Save changes')}
