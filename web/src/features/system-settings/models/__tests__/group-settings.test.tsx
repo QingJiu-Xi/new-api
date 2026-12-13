@@ -43,6 +43,7 @@ const defaults = {
   MaxTokenAutoGroups: 5,
   DefaultUseAutoGroup: false,
   GroupSpecialUsableGroup: '{}',
+  GroupTypes: '{"GPT":["default"],"Claude":["vip"]}',
 }
 
 const schema = z.object({
@@ -54,6 +55,7 @@ const schema = z.object({
   MaxTokenAutoGroups: positiveIntegerSchema('Enter a positive integer'),
   DefaultUseAutoGroup: z.boolean(),
   GroupSpecialUsableGroup: z.string(),
+  GroupTypes: z.string(),
 })
 
 function Fixture(props: {
@@ -128,7 +130,9 @@ describe('group settings workspace', () => {
         .map((input) => input.value)
     ).toEqual(['group_2', 'group_1', 'default', 'vip'])
 
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     const saved = onSave.mock.calls[0][0]
     expect(JSON.parse(saved.GroupRatio)).toEqual({
@@ -144,7 +148,43 @@ describe('group settings workspace', () => {
       vip: 'Premium access',
     })
     expect(JSON.parse(saved.TopupGroupRatio)).toEqual({ vip: 1.2 })
+    expect(JSON.parse(saved.GroupTypes)).toEqual({
+      GPT: ['default'],
+      Claude: ['vip'],
+    })
     expect(saved.AutoGroups).toBe(defaults.AutoGroups)
+  })
+
+  it('applies a multi-selected type to the selected pricing groups and saves it', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Select group default' })
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'Select group vip' }))
+    const typeInputs = screen.getAllByRole('combobox', {
+      name: 'Select or create group types',
+    })
+    await user.click(typeInputs[0])
+    await user.click(screen.getByRole('option', { name: 'GPT' }))
+    await user.keyboard('{Escape}')
+    await user.click(typeInputs[0])
+    await user.click(screen.getByRole('option', { name: 'Claude' }))
+    await user.keyboard('{Escape}')
+    await user.click(
+      screen.getByRole('button', { name: 'Apply types to selected groups' })
+    )
+
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupTypes)).toEqual({
+      GPT: ['default', 'vip'],
+      Claude: ['default', 'vip'],
+    })
   })
 
   it('keeps unfinished visibility rules while switching sections and supports keyboard tabs', async () => {
@@ -201,7 +241,9 @@ describe('group settings workspace', () => {
     expect(screen.getByRole('button', { name: 'Move vip up' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Move vip down' })).toBeDisabled()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(onSave.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({
@@ -244,7 +286,9 @@ describe('group settings workspace', () => {
     )
     expect(screen.getByText('Not in pricing table')).toBeVisible()
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() => expect(onSave).toHaveBeenCalled())
     expect(JSON.parse(onSave.mock.calls[0][0].AutoGroups)).toEqual([
       'vip',
@@ -286,7 +330,9 @@ describe('group settings workspace', () => {
       { target: { value: '0' } }
     )
     await user.click(screen.getByRole('tab', { name: 'Pricing groups' }))
-    await user.click(screen.getByRole('button', { name: 'Save group settings' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
     await waitFor(() =>
       expect(
         screen.getByRole('tab', { name: 'Auto group order' })
@@ -311,6 +357,7 @@ describe('group settings workspace', () => {
           TopupGroupRatio: '{}',
           UserUsableGroups: '{}',
           AutoGroups: '[]',
+          GroupTypes: '{}',
         }}
       />
     )

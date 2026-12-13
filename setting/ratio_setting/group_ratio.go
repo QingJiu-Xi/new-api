@@ -27,10 +27,15 @@ var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 
 var defaultGroupSpecialUsableGroup = map[string]map[string]string{}
 
+// Group types are administrator-defined metadata used to classify pricing
+// groups (for example, GPT or Claude) without changing billing behavior.
+var defaultGroupTypes = map[string][]string{}
+
 type GroupRatioSetting struct {
 	GroupRatio              *types.RWMap[string, float64]            `json:"group_ratio"`
 	GroupGroupRatio         *types.RWMap[string, map[string]float64] `json:"group_group_ratio"`
 	GroupSpecialUsableGroup *types.RWMap[string, map[string]string]  `json:"group_special_usable_group"`
+	GroupTypes              *types.RWMap[string, []string]           `json:"group_types"`
 }
 
 var groupRatioSetting GroupRatioSetting
@@ -38,17 +43,53 @@ var groupRatioSetting GroupRatioSetting
 func init() {
 	groupSpecialUsableGroup := types.NewRWMap[string, map[string]string]()
 	groupSpecialUsableGroup.AddAll(defaultGroupSpecialUsableGroup)
+	groupTypes := types.NewRWMap[string, []string]()
+	groupTypes.AddAll(defaultGroupTypes)
 
 	groupRatioMap.AddAll(defaultGroupRatio)
 	groupGroupRatioMap.AddAll(defaultGroupGroupRatio)
 
 	groupRatioSetting = GroupRatioSetting{
 		GroupSpecialUsableGroup: groupSpecialUsableGroup,
+		GroupTypes:              groupTypes,
 		GroupRatio:              groupRatioMap,
 		GroupGroupRatio:         groupGroupRatioMap,
 	}
 
 	config.GlobalConfig.Register("group_ratio_setting", &groupRatioSetting)
+}
+
+func GroupTypes2JSONString() string {
+	return groupRatioSetting.GroupTypes.MarshalJSONString()
+}
+
+func CheckGroupTypes(jsonStr string) error {
+	var groupTypes map[string][]string
+	if err := common.UnmarshalJsonStr(jsonStr, &groupTypes); err != nil {
+		return err
+	}
+	if groupTypes == nil {
+		return errors.New("group types must be a JSON object")
+	}
+	for groupType, groups := range groupTypes {
+		if groupType == "" {
+			return errors.New("group type name must not be empty")
+		}
+		if groups == nil {
+			return errors.New("group type groups must be a JSON array: " + groupType)
+		}
+		seen := make(map[string]struct{}, len(groups))
+		for _, group := range groups {
+			if group == "" {
+				return errors.New("group type group name must not be empty")
+			}
+			if _, exists := seen[group]; exists {
+				return errors.New("group type contains duplicate group: " + group)
+			}
+			seen[group] = struct{}{}
+		}
+	}
+	return nil
 }
 
 func GetGroupRatioSetting() *GroupRatioSetting {

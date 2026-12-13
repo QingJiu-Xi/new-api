@@ -46,6 +46,7 @@ import {
   sideDrawerHeaderClassName,
 } from '@/components/drawer-layout'
 import { EmptyState } from '@/components/empty-state'
+import { MultiSelect, type Option } from '@/components/multi-select'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -102,6 +103,7 @@ type GroupRatioVisualEditorProps = {
   autoGroups: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
+  groupTypes: string
   onChange: (field: string, value: string) => void
 }
 
@@ -112,6 +114,7 @@ type GroupPricingRow = {
   topupRatio: string
   selectable: boolean
   description: string
+  types: string[]
 }
 
 type RegistryEntry = {
@@ -147,6 +150,13 @@ function parseUsableMap(value: string): Record<string, string> {
   })
 }
 
+function parseGroupTypes(value: string): Record<string, string[]> {
+  return safeJsonParse<Record<string, string[]>>(value, {
+    fallback: {},
+    silent: true,
+  })
+}
+
 function parseNestedRatioMap(
   value: string
 ): Record<string, Record<string, number>> {
@@ -159,15 +169,23 @@ function parseNestedRatioMap(
 function buildGroupPricingRows(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupTypes: string
 ): GroupPricingRow[] {
   const ratioMap = parseRatioMap(groupRatio)
   const usableMap = parseUsableMap(userUsableGroups)
   const topupMap = parseRatioMap(topupGroupRatio)
+  const typesByGroup = new Map<string, string[]>()
+  for (const [type, groups] of Object.entries(parseGroupTypes(groupTypes))) {
+    for (const group of groups) {
+      typesByGroup.set(group, [...(typesByGroup.get(group) ?? []), type])
+    }
+  }
   const names = new Set([
     ...Object.keys(ratioMap),
     ...Object.keys(usableMap),
     ...Object.keys(topupMap),
+    ...typesByGroup.keys(),
   ])
 
   return [...names].map((name) => ({
@@ -177,6 +195,7 @@ function buildGroupPricingRows(
     topupRatio: Object.hasOwn(topupMap, name) ? String(topupMap[name]) : '',
     selectable: Object.hasOwn(usableMap, name),
     description: String(usableMap[name] ?? ''),
+    types: typesByGroup.get(name) ?? [],
   }))
 }
 
@@ -184,6 +203,7 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
   const topupGroupRatio: Record<string, number> = {}
+  const groupTypes: Record<string, string[]> = {}
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -196,12 +216,17 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
     if (topup !== '' && Number.isFinite(Number(topup))) {
       topupGroupRatio[name] = Number(topup)
     }
+    for (const type of row.types) {
+      if (!groupTypes[type]) groupTypes[type] = []
+      groupTypes[type].push(name)
+    }
   }
 
   return {
     GroupRatio: JSON.stringify(groupRatio, null, 2),
     UserUsableGroups: JSON.stringify(userUsableGroups, null, 2),
     TopupGroupRatio: JSON.stringify(topupGroupRatio, null, 2),
+    GroupTypes: JSON.stringify(groupTypes, null, 2),
   }
 }
 
@@ -211,18 +236,21 @@ function groupPricingSignature(rows: GroupPricingRow[]): string {
     groupRatio: parseRatioMap(serialized.GroupRatio),
     userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
     topupGroupRatio: parseRatioMap(serialized.TopupGroupRatio),
+    groupTypes: parseGroupTypes(serialized.GroupTypes),
   })
 }
 
 function sourceGroupPricingSignature(
   groupRatio: string,
   userUsableGroups: string,
-  topupGroupRatio: string
+  topupGroupRatio: string,
+  groupTypes: string
 ): string {
   return JSON.stringify({
     groupRatio: parseRatioMap(groupRatio),
     userUsableGroups: parseUsableMap(userUsableGroups),
     topupGroupRatio: parseRatioMap(topupGroupRatio),
+    groupTypes: parseGroupTypes(groupTypes),
   })
 }
 
@@ -277,6 +305,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   autoGroups,
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
+  groupTypes,
   onChange,
 }: GroupRatioVisualEditorProps) {
   const { t, i18n } = useTranslation()
@@ -370,6 +399,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           groupRatio={groupRatio}
           userUsableGroups={userUsableGroups}
           topupGroupRatio={topupGroupRatio}
+          groupTypes={groupTypes}
           onChange={onChange}
           onShowDetail={setDetailGroup}
         />
@@ -475,6 +505,7 @@ type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
   topupGroupRatio: string
+  groupTypes: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
 }
@@ -483,20 +514,29 @@ function GroupPricingTable({
   groupRatio,
   userUsableGroups,
   topupGroupRatio,
+  groupTypes,
   onChange,
   onShowDetail,
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([])
+  const [selectedTypes, setSelectedTypes] = useState<string[]>([])
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
-    buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
+    buildGroupPricingRows(
+      groupRatio,
+      userUsableGroups,
+      topupGroupRatio,
+      groupTypes
+    )
   )
 
   useEffect(() => {
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
       userUsableGroups,
-      topupGroupRatio
+      topupGroupRatio,
+      groupTypes
     )
     setRows((currentRows) => {
       if (groupPricingSignature(currentRows) === incomingSignature) {
@@ -505,10 +545,11 @@ function GroupPricingTable({
       return buildGroupPricingRows(
         groupRatio,
         userUsableGroups,
-        topupGroupRatio
+        topupGroupRatio,
+        groupTypes
       )
     })
-  }, [groupRatio, userUsableGroups, topupGroupRatio])
+  }, [groupRatio, userUsableGroups, topupGroupRatio, groupTypes])
 
   const emitRows = useCallback(
     (nextRows: GroupPricingRow[]) => {
@@ -517,6 +558,7 @@ function GroupPricingTable({
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
+      onChange('GroupTypes', serialized.GroupTypes)
     },
     [onChange]
   )
@@ -551,6 +593,7 @@ function GroupPricingTable({
         topupRatio: '',
         selectable: true,
         description: '',
+        types: [],
       },
       ...rows,
     ])
@@ -583,6 +626,45 @@ function GroupPricingTable({
       row.description.toLowerCase().includes(query)
   )
 
+  const typeOptions = useMemo<Option[]>(() => {
+    const types = new Set<string>(selectedTypes)
+    for (const row of rows) {
+      for (const type of row.types) types.add(type)
+    }
+    return [...types].map((type) => ({ label: type, value: type }))
+  }, [rows, selectedTypes])
+
+  const updateSelectedTypes = useCallback(
+    (id: string, types: string[]) => {
+      emitRows(rows.map((row) => (row._id === id ? { ...row, types } : row)))
+    },
+    [emitRows, rows]
+  )
+
+  const applyTypesToSelected = useCallback(() => {
+    if (selectedGroupIds.length === 0) return
+    const selected = new Set(selectedGroupIds)
+    emitRows(
+      rows.map((row) =>
+        selected.has(row._id) ? { ...row, types: selectedTypes } : row
+      )
+    )
+  }, [emitRows, rows, selectedGroupIds, selectedTypes])
+
+  const toggleVisibleGroups = useCallback(
+    (checked: boolean) => {
+      setSelectedGroupIds((current) => {
+        const next = new Set(current)
+        for (const row of visibleRows) {
+          if (checked) next.add(row._id)
+          else next.delete(row._id)
+        }
+        return [...next]
+      })
+    },
+    [visibleRows]
+  )
+
   return (
     <Card className={sectionCardClassName}>
       <CardHeader className={sectionHeaderClassName}>
@@ -603,6 +685,33 @@ function GroupPricingTable({
       </CardHeader>
       <CardContent>
         <div className='flex min-w-0 flex-col gap-4'>
+          <div className='bg-muted/20 grid gap-3 rounded-lg border p-3 sm:grid-cols-[minmax(12rem,1fr)_minmax(14rem,1fr)_auto] sm:items-end'>
+            <div className='space-y-1.5'>
+              <Label>{t('Select groups to edit')}</Label>
+              <div className='text-muted-foreground text-xs'>
+                {t('{{count}} groups selected', {
+                  count: selectedGroupIds.length,
+                })}
+              </div>
+            </div>
+            <div className='space-y-1.5'>
+              <Label>{t('Group types')}</Label>
+              <MultiSelect
+                options={typeOptions}
+                selected={selectedTypes}
+                onChange={setSelectedTypes}
+                allowCreate
+                placeholder={t('Select or create group types')}
+              />
+            </div>
+            <Button
+              variant='outline'
+              onClick={applyTypesToSelected}
+              disabled={selectedGroupIds.length === 0}
+            >
+              {t('Apply types to selected groups')}
+            </Button>
+          </div>
           <InputGroup className='max-w-sm'>
             <InputGroupAddon>
               <Search aria-hidden='true' />
@@ -626,7 +735,7 @@ function GroupPricingTable({
             )}
           </InputGroup>
           <StaticDataTable
-            tableClassName='min-w-[760px]'
+            tableClassName='min-w-[980px]'
             tableProps={{ 'aria-label': t('Pricing groups') }}
             data={visibleRows}
             getRowKey={(row) => row._id}
@@ -654,6 +763,39 @@ function GroupPricingTable({
             }
             columns={[
               {
+                id: 'selected',
+                header: (
+                  <Checkbox
+                    checked={
+                      visibleRows.length > 0 &&
+                      visibleRows.every((row) =>
+                        selectedGroupIds.includes(row._id)
+                      )
+                    }
+                    onCheckedChange={(checked) =>
+                      toggleVisibleGroups(checked === true)
+                    }
+                    aria-label={t('Select all visible groups')}
+                  />
+                ),
+                className: 'w-12 text-center',
+                cell: (row) => (
+                  <Checkbox
+                    checked={selectedGroupIds.includes(row._id)}
+                    onCheckedChange={(checked) =>
+                      setSelectedGroupIds((current) =>
+                        checked === true
+                          ? [...new Set([...current, row._id])]
+                          : current.filter((id) => id !== row._id)
+                      )
+                    }
+                    aria-label={t('Select group {{group}}', {
+                      group: row.name,
+                    })}
+                  />
+                ),
+              },
+              {
                 id: 'group',
                 header: t('Group name'),
                 className: 'min-w-40',
@@ -665,6 +807,21 @@ function GroupPricingTable({
                       updateRow(row._id, 'name', event.target.value)
                     }
                     aria-invalid={duplicateNames.includes(row.name.trim())}
+                  />
+                ),
+              },
+              {
+                id: 'types',
+                header: t('Group types'),
+                className: 'min-w-48',
+                cell: (row) => (
+                  <MultiSelect
+                    options={typeOptions}
+                    selected={row.types}
+                    onChange={(types) => updateSelectedTypes(row._id, types)}
+                    allowCreate
+                    placeholder={t('Select or create group types')}
+                    maxVisibleChips={2}
                   />
                 ),
               },

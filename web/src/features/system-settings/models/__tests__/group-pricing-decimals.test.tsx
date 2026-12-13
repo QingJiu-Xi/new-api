@@ -28,6 +28,7 @@ function PricingFixture() {
     GroupRatio: '{"default":1}',
     TopupGroupRatio: '{}',
     UserUsableGroups: '{}',
+    GroupTypes: '{}',
   })
   return (
     <>
@@ -42,6 +43,7 @@ function PricingFixture() {
         autoGroups='[]'
         maxTokenAutoGroupsField={null}
         groupSpecialUsableGroup='{}'
+        groupTypes={settings.GroupTypes}
         onChange={(field, value) =>
           setSettings((current) => ({ ...current, [field]: value }))
         }
