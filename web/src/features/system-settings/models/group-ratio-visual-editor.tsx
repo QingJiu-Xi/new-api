@@ -199,11 +199,16 @@ function buildGroupPricingRows(
   }))
 }
 
-function serializeGroupPricingRows(rows: GroupPricingRow[]) {
+function serializeGroupPricingRows(
+  rows: GroupPricingRow[],
+  groupTypeNames: string[]
+) {
   const groupRatio: Record<string, number> = {}
   const userUsableGroups: Record<string, string> = {}
   const topupGroupRatio: Record<string, number> = {}
-  const groupTypes: Record<string, string[]> = {}
+  const groupTypes: Record<string, string[]> = Object.fromEntries(
+    groupTypeNames.map((type) => [type, []])
+  )
 
   for (const row of rows) {
     const name = row.name.trim()
@@ -230,8 +235,11 @@ function serializeGroupPricingRows(rows: GroupPricingRow[]) {
   }
 }
 
-function groupPricingSignature(rows: GroupPricingRow[]): string {
-  const serialized = serializeGroupPricingRows(rows)
+function groupPricingSignature(
+  rows: GroupPricingRow[],
+  groupTypeNames: string[]
+): string {
+  const serialized = serializeGroupPricingRows(rows, groupTypeNames)
   return JSON.stringify({
     groupRatio: parseRatioMap(serialized.GroupRatio),
     userUsableGroups: parseUsableMap(serialized.UserUsableGroups),
@@ -520,8 +528,12 @@ function GroupPricingTable({
 }: GroupPricingTableProps) {
   const { t } = useTranslation()
   const [search, setSearch] = useState('')
+  const [newGroupType, setNewGroupType] = useState('')
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([])
   const [selectedTypes, setSelectedTypes] = useState<string[]>([])
+  const [groupTypeNames, setGroupTypeNames] = useState<string[]>(() =>
+    Object.keys(parseGroupTypes(groupTypes))
+  )
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
     buildGroupPricingRows(
       groupRatio,
@@ -532,14 +544,19 @@ function GroupPricingTable({
   )
 
   useEffect(() => {
+    const incomingGroupTypeNames = Object.keys(parseGroupTypes(groupTypes))
     const incomingSignature = sourceGroupPricingSignature(
       groupRatio,
       userUsableGroups,
       topupGroupRatio,
       groupTypes
     )
+    setGroupTypeNames(incomingGroupTypeNames)
     setRows((currentRows) => {
-      if (groupPricingSignature(currentRows) === incomingSignature) {
+      if (
+        groupPricingSignature(currentRows, incomingGroupTypeNames) ===
+        incomingSignature
+      ) {
         return currentRows
       }
       return buildGroupPricingRows(
@@ -552,15 +569,16 @@ function GroupPricingTable({
   }, [groupRatio, userUsableGroups, topupGroupRatio, groupTypes])
 
   const emitRows = useCallback(
-    (nextRows: GroupPricingRow[]) => {
+    (nextRows: GroupPricingRow[], nextGroupTypeNames = groupTypeNames) => {
       setRows(nextRows)
-      const serialized = serializeGroupPricingRows(nextRows)
+      setGroupTypeNames(nextGroupTypeNames)
+      const serialized = serializeGroupPricingRows(nextRows, nextGroupTypeNames)
       onChange('GroupRatio', serialized.GroupRatio)
       onChange('UserUsableGroups', serialized.UserUsableGroups)
       onChange('TopupGroupRatio', serialized.TopupGroupRatio)
       onChange('GroupTypes', serialized.GroupTypes)
     },
-    [onChange]
+    [groupTypeNames, onChange]
   )
 
   const updateRow = useCallback(
@@ -627,12 +645,38 @@ function GroupPricingTable({
   )
 
   const typeOptions = useMemo<Option[]>(() => {
-    const types = new Set<string>(selectedTypes)
+    const types = new Set<string>(groupTypeNames)
     for (const row of rows) {
       for (const type of row.types) types.add(type)
     }
-    return [...types].map((type) => ({ label: type, value: type }))
-  }, [rows, selectedTypes])
+    return [...types].map((type) => ({ label: t(type), value: type }))
+  }, [groupTypeNames, rows, t])
+
+  const addGroupType = useCallback(() => {
+    const name = newGroupType.trim()
+    if (!name || groupTypeNames.includes(name)) return
+    emitRows(rows, [...groupTypeNames, name])
+    setNewGroupType('')
+  }, [emitRows, groupTypeNames, newGroupType, rows])
+
+  const removeGroupType = useCallback(
+    (type: string) => {
+      const nextGroupTypeNames = groupTypeNames.filter(
+        (groupType) => groupType !== type
+      )
+      setSelectedTypes((current) =>
+        current.filter((selected) => selected !== type)
+      )
+      emitRows(
+        rows.map((row) => ({
+          ...row,
+          types: row.types.filter((groupType) => groupType !== type),
+        })),
+        nextGroupTypeNames
+      )
+    },
+    [emitRows, groupTypeNames, rows]
+  )
 
   const updateSelectedTypes = useCallback(
     (id: string, types: string[]) => {
@@ -700,8 +744,7 @@ function GroupPricingTable({
                 options={typeOptions}
                 selected={selectedTypes}
                 onChange={setSelectedTypes}
-                allowCreate
-                placeholder={t('Select or create group types')}
+                placeholder={t('Select group types')}
               />
             </div>
             <Button
@@ -711,6 +754,63 @@ function GroupPricingTable({
             >
               {t('Apply types to selected groups')}
             </Button>
+          </div>
+          <div className='bg-muted/20 space-y-3 rounded-lg border p-3'>
+            <div className='space-y-1.5'>
+              <Label>{t('Available group types')}</Label>
+              <div className='flex flex-wrap gap-2'>
+                {groupTypeNames.map((type) => (
+                  <span
+                    key={type}
+                    className='bg-background inline-flex items-center gap-1 rounded-full border py-1 pr-1 pl-3 text-sm'
+                  >
+                    <span>{t(type)}</span>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-xs'
+                      aria-label={t('Remove group type {{type}}', {
+                        type: t(type),
+                      })}
+                      onClick={() => removeGroupType(type)}
+                    >
+                      <X aria-hidden='true' />
+                    </Button>
+                  </span>
+                ))}
+                {groupTypeNames.length === 0 && (
+                  <span className='text-muted-foreground text-sm'>
+                    {t('No group types configured')}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className='grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]'>
+              <Input
+                value={newGroupType}
+                aria-label={t('Group type name')}
+                placeholder={t('Enter group type name')}
+                onChange={(event) => setNewGroupType(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    addGroupType()
+                  }
+                }}
+              />
+              <Button
+                type='button'
+                variant='outline'
+                onClick={addGroupType}
+                disabled={
+                  !newGroupType.trim() ||
+                  groupTypeNames.includes(newGroupType.trim())
+                }
+              >
+                <Plus aria-hidden='true' className='mr-2 size-4' />
+                {t('Add group type')}
+              </Button>
+            </div>
           </div>
           <InputGroup className='max-w-sm'>
             <InputGroupAddon>
@@ -819,8 +919,7 @@ function GroupPricingTable({
                     options={typeOptions}
                     selected={row.types}
                     onChange={(types) => updateSelectedTypes(row._id, types)}
-                    allowCreate
-                    placeholder={t('Select or create group types')}
+                    placeholder={t('Select group types')}
                     maxVisibleChips={2}
                   />
                 ),

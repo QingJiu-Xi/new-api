@@ -165,6 +165,7 @@ export function ApiKeysMutateDrawer({
         desc: info.desc ? translateServerText(t, info.desc) : key,
         ratio: info.ratio,
         userSelectable: info.user_selectable !== false,
+        types: info.types ?? [],
       })),
     [groupsData, t]
   )
@@ -438,6 +439,7 @@ export function ApiKeysMutateDrawer({
                     <FormControl>
                       <ApiKeyGroupPicker
                         options={groupPickerOptions}
+                        groupTypes={groupsData?.group_types ?? []}
                         value={field.value}
                         includeAuto={isUpdate}
                         ariaLabel={isUpdate ? t('Group') : undefined}

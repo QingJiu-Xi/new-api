@@ -33,23 +33,22 @@ import { cn } from '@/lib/utils'
 import type { ApiKeyGroupOption } from './api-key-group-combobox'
 import { GroupRatioBadge } from './auto-group-visuals'
 
-// Match group names first; descriptions are a fallback for opaque group IDs.
-// A group can appear in multiple categories when it serves several families.
-const categoryPatterns = {
-  gpt: /gpt|openai|codex|(?:^|[^a-z0-9])o[134](?:[^a-z0-9]|$)/i,
-  claude: /claude|anthropic|克劳德/i,
-  gemini: /gemini|google|谷歌/i,
-  grok: /grok|geok|xai|x\.ai/i,
-  domestic:
-    /国产|國產|国模|國模|deepseek|深度求索|glm|智谱|智譜|qwen|通义|通義|千问|千問|kimi|moonshot|minimax|豆包|doubao|百度|文心|ernie|腾讯|騰訊|hunyuan|混元|讯飞|訊飛|spark|yi-|零一万物|零一萬物/i,
-  media:
-    /生图|生圖|绘图|繪圖|图像|圖像|视频|視頻|image|video|midjourney|dall-e|sora|veo|flux|stable.?diffusion|可灵|可靈|kling|即梦|即夢|jimeng|wan[\d.-]|万相|萬相|seedance|seedream|runway|海螺/i,
-} as const
+type Category = string
 
-type Category = 'all' | keyof typeof categoryPatterns | 'other'
+const otherModelsType = 'Other models'
+const defaultTypeOrder = [
+  'GPT',
+  'Claude',
+  'Gemini',
+  'Grok',
+  'Chinese models',
+  'Image and video',
+  otherModelsType,
+]
 
 type ApiKeyGroupPickerProps = Omit<ComponentProps<'div'>, 'onChange'> & {
   options: ApiKeyGroupOption[]
+  groupTypes?: string[]
   value?: string
   onValueChange: (value: string) => void
   includeAuto?: boolean
@@ -59,6 +58,7 @@ type ApiKeyGroupPickerProps = Omit<ComponentProps<'div'>, 'onChange'> & {
 export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
   const {
     options,
+    groupTypes = [],
     value,
     onValueChange,
     includeAuto = false,
@@ -68,15 +68,25 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
   const { t } = useTranslation()
   const [category, setCategory] = useState<Category>('all')
   const [search, setSearch] = useState('')
+  const configuredTypes = useMemo(() => {
+    const types = new Set(groupTypes)
+    for (const option of options) {
+      for (const type of option.types ?? []) types.add(type)
+    }
+    return [...types].sort((left, right) => {
+      const leftOrder = defaultTypeOrder.indexOf(left)
+      const rightOrder = defaultTypeOrder.indexOf(right)
+      if (leftOrder >= 0 || rightOrder >= 0) {
+        if (leftOrder < 0) return 1
+        if (rightOrder < 0) return -1
+        return leftOrder - rightOrder
+      }
+      return left.localeCompare(right)
+    })
+  }, [groupTypes, options])
   const categories: { value: Category; label: string }[] = [
     { value: 'all', label: t('All') },
-    { value: 'gpt', label: 'GPT' },
-    { value: 'claude', label: 'Claude' },
-    { value: 'gemini', label: 'Gemini' },
-    { value: 'grok', label: 'Grok' },
-    { value: 'domestic', label: t('Chinese models') },
-    { value: 'media', label: t('Image and video') },
-    { value: 'other', label: t('Other models') },
+    ...configuredTypes.map((type) => ({ value: type, label: t(type) })),
   ]
   const categorizedOptions = useMemo(
     () =>
@@ -87,32 +97,25 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
             (includeAuto || option.value !== 'auto')
         )
         .map((option) => {
-          if (option.value === 'auto') {
-            return { option, categories: [], isAuto: true }
-          }
-          const patterns = Object.entries(categoryPatterns)
-          let matches = patterns.filter(([, pattern]) =>
-            pattern.test(`${option.value} ${option.label}`)
-          )
-          if (matches.length === 0) {
-            matches = patterns.filter(([, pattern]) =>
-              pattern.test(option.desc || '')
-            )
+          let optionTypes: string[] = []
+          if (option.value !== 'auto') {
+            if (option.types?.length) {
+              optionTypes = option.types
+            } else if (groupTypes.includes(otherModelsType)) {
+              optionTypes = [otherModelsType]
+            }
           }
           return {
             option,
-            categories: matches.map(([key]) => key),
-            isAuto: false,
+            categories: optionTypes,
           }
         }),
-    [options, includeAuto]
+    [options, includeAuto, groupTypes]
   )
   const query = search.trim().toLowerCase()
   const filteredOptions = categorizedOptions.filter((item) => {
     const matchesCategory =
-      category === 'all' ||
-      item.categories.includes(category) ||
-      (category === 'other' && !item.isAuto && item.categories.length === 0)
+      category === 'all' || item.categories.includes(category)
     return (
       matchesCategory &&
       `${item.option.value} ${item.option.label} ${item.option.desc || ''}`
@@ -132,7 +135,7 @@ export function ApiKeyGroupPicker(props: ApiKeyGroupPickerProps) {
       <ToggleGroup
         value={[category]}
         onValueChange={(values) => {
-          if (values[0]) setCategory(values[0] as Category)
+          if (values[0]) setCategory(values[0])
         }}
         aria-label={t('Group category')}
         spacing={2}

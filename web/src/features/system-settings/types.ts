@@ -266,6 +266,7 @@ export type ModelSettings = {
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
+  'group_ratio_setting.group_types': string
   'model_deployment.ionet.api_key': string
   'model_deployment.ionet.enabled': boolean
 }

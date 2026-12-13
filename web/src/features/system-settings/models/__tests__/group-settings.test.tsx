@@ -165,7 +165,7 @@ describe('group settings workspace', () => {
     )
     await user.click(screen.getByRole('checkbox', { name: 'Select group vip' }))
     const typeInputs = screen.getAllByRole('combobox', {
-      name: 'Select or create group types',
+      name: 'Select group types',
     })
     await user.click(typeInputs[0])
     await user.click(screen.getByRole('option', { name: 'GPT' }))
@@ -184,6 +184,30 @@ describe('group settings workspace', () => {
     expect(JSON.parse(onSave.mock.calls[0][0].GroupTypes)).toEqual({
       GPT: ['default', 'vip'],
       Claude: ['default', 'vip'],
+    })
+  })
+
+  it('adds and removes group types independently of pricing groups', async () => {
+    const user = userEvent.setup()
+    const onSave = vi.fn(async (_values: typeof defaults) => {})
+    render(<Fixture onSave={onSave} />)
+
+    await user.click(
+      screen.getByRole('button', { name: 'Remove group type Claude' })
+    )
+    await user.type(
+      screen.getByRole('textbox', { name: 'Group type name' }),
+      'Video models'
+    )
+    await user.click(screen.getByRole('button', { name: 'Add group type' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Save group settings' })
+    )
+
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    expect(JSON.parse(onSave.mock.calls[0][0].GroupTypes)).toEqual({
+      GPT: ['default'],
+      'Video models': [],
     })
   })
 

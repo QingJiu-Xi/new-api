@@ -28,8 +28,16 @@ var groupGroupRatioMap = types.NewRWMap[string, map[string]float64]()
 var defaultGroupSpecialUsableGroup = map[string]map[string]string{}
 
 // Group types are administrator-defined metadata used to classify pricing
-// groups (for example, GPT or Claude) without changing billing behavior.
-var defaultGroupTypes = map[string][]string{}
+// groups without changing billing behavior.
+var defaultGroupTypes = map[string][]string{
+	"GPT":             {},
+	"Claude":          {},
+	"Gemini":          {},
+	"Grok":            {},
+	"Chinese models":  {},
+	"Image and video": {},
+	"Other models":    {},
+}
 
 type GroupRatioSetting struct {
 	GroupRatio              *types.RWMap[string, float64]            `json:"group_ratio"`

@@ -49,6 +49,7 @@ export type ApiKeyGroupOption = {
   desc?: string
   ratio?: number | string
   userSelectable?: boolean
+  types?: string[]
 }
 
 type ApiKeyGroupComboboxProps = {

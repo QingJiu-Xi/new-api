@@ -60,9 +60,15 @@ export async function getUserModels(): Promise<{
 export async function getUserGroups(): Promise<{
   success: boolean
   message?: string
+  group_types?: string[]
   data?: Record<
     string,
-    { desc: string; ratio: number | string; user_selectable?: boolean }
+    {
+      desc: string
+      ratio: number | string
+      user_selectable?: boolean
+      types?: string[]
+    }
   >
 }> {
   const res = await api.get('/api/user/self/groups')

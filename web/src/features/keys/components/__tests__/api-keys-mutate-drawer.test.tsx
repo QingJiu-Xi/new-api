@@ -80,13 +80,16 @@ function installApiFixtures(
                 desc: 'Standard access',
                 ratio: 1,
                 user_selectable: defaultGroupSelectable,
+                types: ['GPT'],
               },
               vip: {
                 desc: 'Priority access',
                 ratio: 2,
                 user_selectable: true,
+                types: ['Claude'],
               },
             },
+            group_types: ['GPT', 'Claude'],
           },
         }
       case '/api/token/auto-groups':
@@ -144,13 +147,16 @@ async function renderCreateDrawer(
           desc: 'Standard access',
           ratio: 1,
           user_selectable: defaultGroupSelectable,
+          types: ['GPT'],
         },
         vip: {
           desc: 'Priority access',
           ratio: 2,
           user_selectable: true,
+          types: ['Claude'],
         },
       },
+      group_types: ['GPT', 'Claude'],
     },
     { updatedAt: freshAt }
   )
@@ -282,6 +288,17 @@ describe('API keys mutate drawer specified group creation', () => {
       'aria-pressed',
       'true'
     )
+    fireEvent.click(screen.getByRole('button', { name: 'GPT' }))
+    expect(screen.getByRole('button', { name: 'default' })).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'vip' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Claude' }))
+    expect(screen.getByRole('button', { name: 'vip' })).toBeVisible()
+    expect(
+      screen.queryByRole('button', { name: 'default' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
     fireEvent.click(screen.getByRole('button', { name: 'vip' }))
     changeInput(getControlByLabel('Name'), 'batch')
     changeInput(getControlByLabel('Quantity'), '2')

@@ -11,6 +11,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -233,20 +234,38 @@ func TestGetTokenAutoGroupsReturnsFullFilteredGlobalOrderAndLimit(t *testing.T) 
 	assert.Equal(t, 1, data.MaxCount)
 }
 
-func TestGetUserGroupsMarksImplicitNonSelectableGroup(t *testing.T) {
+func TestGetUserGroupsIncludesGroupTypeMetadata(t *testing.T) {
 	configureTokenAutoGroupsTest(t, "5", `["default","vip"]`)
 	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"vip":"VIP"}`))
-	user := setupTokenAutoGroupsControllerTest(t)
-
-	ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/user/self/groups", nil, user.Id)
+	previousGroupTypes := ratio_setting.GroupTypes2JSONString()
+	require.NoError(t, types.LoadFromJsonString(
+		ratio_setting.GetGroupRatioSetting().GroupTypes,
+		`{"GPT":["vip"],"Other models":[]}`,
+	))
+	t.Cleanup(func() {
+		require.NoError(t, types.LoadFromJsonString(
+			ratio_setting.GetGroupRatioSetting().GroupTypes,
+			previousGroupTypes,
+		))
+	})
+	ctx, recorder := newTokenAutoGroupsAuthenticatedContext(t, http.MethodGet, "/api/user/self/groups", nil, 0)
 	GetUserGroups(ctx)
 
 	response := decodeAPIResponse(t, recorder)
 	require.True(t, response.Success, response.Message)
 	var data map[string]map[string]any
 	require.NoError(t, common.Unmarshal(response.Data, &data))
-	assert.Equal(t, false, data["default"]["user_selectable"])
 	assert.Equal(t, true, data["vip"]["user_selectable"])
+	assert.NotContains(t, data, "default")
+	var groupResponse struct {
+		GroupTypes []string `json:"group_types"`
+		Data       map[string]struct {
+			Types []string `json:"types"`
+		} `json:"data"`
+	}
+	require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &groupResponse))
+	assert.Equal(t, []string{"GPT", "Other models"}, groupResponse.GroupTypes)
+	assert.Equal(t, []string{"GPT"}, groupResponse.Data["vip"].Types)
 }
 
 func TestAddTokenRejectsNonSelectableGroup(t *testing.T) {

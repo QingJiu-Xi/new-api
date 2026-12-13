@@ -48,6 +48,25 @@ func TestUpdateOptionRejectsInvalidGroupTypes(t *testing.T) {
 }
 
 func TestCheckGroupTypesAndLoadPersistedOptions(t *testing.T) {
+	var defaults map[string][]string
+	require.NoError(t, common.UnmarshalJsonStr(ratio_setting.GroupTypes2JSONString(), &defaults))
+	defaultNames := make([]string, 0, len(defaults))
+	for groupType := range defaults {
+		defaultNames = append(defaultNames, groupType)
+	}
+	assert.ElementsMatch(t, []string{
+		"GPT",
+		"Claude",
+		"Gemini",
+		"Grok",
+		"Chinese models",
+		"Image and video",
+		"Other models",
+	}, defaultNames)
+	for _, groups := range defaults {
+		assert.Empty(t, groups)
+	}
+
 	tests := []struct {
 		name    string
 		value   string
