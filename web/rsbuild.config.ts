@@ -53,8 +53,16 @@ export default defineConfig(({ envMode }) => {
       },
     },
     source: {
+      define: {
+        'import.meta.env.VITE_GROUP_MONITOR_URL': JSON.stringify(
+          process.env.VITE_GROUP_MONITOR_URL ||
+            env.rawPublicVars.VITE_GROUP_MONITOR_URL ||
+            '/group-board.html'
+        ),
+      },
       entry: {
         index: './src/main.tsx',
+        'group-board': './src/features/group-monitor/entry.tsx',
       },
     },
     resolve: {

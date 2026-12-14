@@ -435,6 +435,64 @@ func GetAllChannels(startIdx int, num int, selectAll bool, idSort bool, sortOpti
 	return channels, err
 }
 
+type GroupChannelProbeStats struct {
+	Channels          int
+	TestedChannels    int
+	HealthyChannels   int
+	Unavailable       int
+	LastTestAt        int64
+	ResponseTimeTotal int64
+	ResponseTimeCount int
+}
+
+// GetGroupChannelProbeStats returns a redacted, group-level view of channel
+// health. It intentionally selects no channel credentials or names because
+// the result is also used by the end-user group monitor.
+func GetGroupChannelProbeStats(groups []string) (map[string]GroupChannelProbeStats, error) {
+	result := make(map[string]GroupChannelProbeStats, len(groups))
+	allowed := make(map[string]struct{}, len(groups))
+	for _, group := range groups {
+		allowed[group] = struct{}{}
+	}
+	if len(allowed) == 0 {
+		return result, nil
+	}
+	var channels []Channel
+	err := DB.Model(&Channel{}).
+		Select("status, "+commonGroupCol+", response_time, test_time").
+		Where("status <> ?", common.ChannelStatusManuallyDisabled).
+		Find(&channels).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, channel := range channels {
+		for _, group := range channel.GetGroups() {
+			if _, ok := allowed[group]; !ok {
+				continue
+			}
+			stats := result[group]
+			stats.Channels++
+			if channel.TestTime > 0 {
+				stats.TestedChannels++
+				if channel.Status == common.ChannelStatusEnabled {
+					stats.HealthyChannels++
+				} else {
+					stats.Unavailable++
+				}
+			}
+			if channel.TestTime > stats.LastTestAt {
+				stats.LastTestAt = channel.TestTime
+			}
+			if channel.Status == common.ChannelStatusEnabled && channel.TestTime > 0 && channel.ResponseTime > 0 {
+				stats.ResponseTimeTotal += int64(channel.ResponseTime)
+				stats.ResponseTimeCount++
+			}
+			result[group] = stats
+		}
+	}
+	return result, nil
+}
+
 func GetChannelsByTag(tag string, idSort bool, selectAll bool, sortOptions ...ChannelSortOptions) ([]*Channel, error) {
 	var channels []*Channel
 	order := resolveChannelSortOptions(idSort, sortOptions)

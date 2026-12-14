@@ -1,11 +1,20 @@
 package model
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+type perfModelLatency struct {
+	ModelName      string
+	RequestCount   int64
+	SuccessCount   int64
+	TotalLatencyMs int64
+}
 
 // PerfMetric stores aggregated relay performance metrics for the model square.
 type PerfMetric struct {
@@ -59,6 +68,57 @@ func GetPerfMetrics(modelName string, group string, startTs int64, endTs int64) 
 	return metrics, err
 }
 
+// GetFastestPerfModel returns the model with the lowest observed average
+// latency across the channel's groups. Models without recent traffic are
+// omitted so an untested model cannot outrank a model with measurements.
+func GetFastestPerfModel(groups []string, candidates []string, excluded []string, startTs, endTs int64) (string, error) {
+	if len(groups) == 0 || len(candidates) == 0 {
+		return "", nil
+	}
+	excludedSet := make(map[string]struct{}, len(excluded))
+	for _, name := range excluded {
+		excludedSet[name] = struct{}{}
+	}
+	allowed := make([]string, 0, len(candidates))
+	for _, name := range candidates {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := excludedSet[name]; !ok && !slices.Contains(allowed, name) {
+			allowed = append(allowed, name)
+		}
+	}
+	if len(allowed) == 0 {
+		return "", nil
+	}
+	var rows []perfModelLatency
+	err := DB.Model(&PerfMetric{}).
+		Select("model_name, SUM(request_count) AS request_count, SUM(success_count) AS success_count, SUM(total_latency_ms) AS total_latency_ms").
+		Where(commonGroupCol+" IN ? AND model_name IN ? AND bucket_ts BETWEEN ? AND ? AND request_count > 0", groups, allowed, startTs, endTs).
+		Group("model_name").
+		Find(&rows).Error
+	if err != nil {
+		return "", err
+	}
+	latencies := make(map[string]float64, len(rows))
+	for _, row := range rows {
+		if row.RequestCount <= 0 || row.SuccessCount <= 0 {
+			continue
+		}
+		latencies[row.ModelName] = float64(row.TotalLatencyMs) / float64(row.RequestCount)
+	}
+	var best string
+	var bestLatency float64
+	for _, name := range allowed {
+		average, ok := latencies[name]
+		if ok && (best == "" || average < bestLatency) {
+			best, bestLatency = name, average
+		}
+	}
+	return best, nil
+}
+
 type PerfMetricSummary struct {
 	ModelName      string `json:"model_name"`
 	RequestCount   int64  `json:"request_count"`
@@ -66,6 +126,25 @@ type PerfMetricSummary struct {
 	TotalLatencyMs int64  `json:"total_latency_ms"`
 	OutputTokens   int64  `json:"output_tokens"`
 	GenerationMs   int64  `json:"generation_ms"`
+}
+
+// GetGroupPerfBuckets bounds the result to hourly samples even when the
+// collector stores minute buckets. Only user-visible groups are included.
+func GetGroupPerfBuckets(start, end int64, groups []string) ([]PerfMetric, error) {
+	if len(groups) == 0 {
+		return nil, nil
+	}
+	const hour = "bucket_ts - (bucket_ts % 3600)"
+	var rows []PerfMetric
+	err := DB.Model(&PerfMetric{}).
+		Select(commonGroupCol+", model_name, "+hour+" AS bucket_ts, "+
+			"SUM(request_count) AS request_count, SUM(success_count) AS success_count, "+
+			"SUM(total_latency_ms) AS total_latency_ms, SUM(ttft_count) AS ttft_count, "+
+			"SUM(ttft_sum_ms) AS ttft_sum_ms, SUM(output_tokens) AS output_tokens, SUM(generation_ms) AS generation_ms").
+		Where(commonGroupCol+" IN ? AND bucket_ts BETWEEN ? AND ?", groups, start, end).
+		Group(commonGroupCol + ", model_name, " + hour).
+		Find(&rows).Error
+	return rows, err
 }
 
 type PerfMetricSummaryBucket struct {

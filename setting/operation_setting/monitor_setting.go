@@ -4,15 +4,17 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/QuantumNous/new-api/setting/config"
 )
 
 type MonitorSetting struct {
-	AutoTestChannelEnabled bool    `json:"auto_test_channel_enabled"`
-	AutoTestChannelMinutes float64 `json:"auto_test_channel_minutes"`
-	ChannelTestMode        string  `json:"channel_test_mode"`
-	ChannelTestConcurrency int     `json:"channel_test_concurrency"`
+	AutoTestChannelEnabled    bool    `json:"auto_test_channel_enabled"`
+	AutoTestChannelMinutes    float64 `json:"auto_test_channel_minutes"`
+	ChannelTestMode           string  `json:"channel_test_mode"`
+	ChannelTestConcurrency    int     `json:"channel_test_concurrency"`
+	ChannelTestExcludedModels string  `json:"channel_test_excluded_models"`
 }
 
 const (
@@ -78,4 +80,27 @@ func ValidateChannelTestConcurrency(value string) error {
 		return fmt.Errorf("channel test concurrency must be between 1 and %d", MaxChannelTestConcurrency)
 	}
 	return nil
+}
+
+// GetChannelTestExcludedModels returns model names that scheduled channel
+// checks must never probe. The setting accepts whitespace or comma-separated
+// values so it is easy to maintain in the settings textarea.
+func GetChannelTestExcludedModels() []string {
+	value := monitorSetting.ChannelTestExcludedModels
+	if value == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	result := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, part := range parts {
+		if _, ok := seen[part]; ok {
+			continue
+		}
+		seen[part] = struct{}{}
+		result = append(result, part)
+	}
+	return result
 }

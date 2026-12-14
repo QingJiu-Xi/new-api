@@ -96,6 +96,10 @@ export function useTopNavLinks(): TopNavLink[] {
   }
 
   // About
+  if (isAuthed && modules?.console !== false) {
+    links.push({ title: t('Group monitoring'), href: '/monitor' })
+  }
+
   if (modules?.about !== false) {
     links.push({ title: t('About'), href: '/about' })
   }

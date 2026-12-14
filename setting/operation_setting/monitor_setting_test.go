@@ -89,3 +89,12 @@ func TestValidateChannelTestConcurrency(t *testing.T) {
 	assert.Error(t, ValidateChannelTestConcurrency("33"))
 	assert.Error(t, ValidateChannelTestConcurrency("1.5"))
 }
+
+func TestGetChannelTestExcludedModels(t *testing.T) {
+	original := monitorSetting
+	t.Cleanup(func() { monitorSetting = original })
+	monitorSetting.ChannelTestExcludedModels = "model-a, model-b\nmodel-a model-c"
+	assert.Equal(t, []string{"model-a", "model-b", "model-c"}, GetChannelTestExcludedModels())
+	monitorSetting.ChannelTestExcludedModels = ""
+	assert.Nil(t, GetChannelTestExcludedModels())
+}

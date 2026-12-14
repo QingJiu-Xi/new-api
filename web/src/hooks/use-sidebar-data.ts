@@ -23,6 +23,7 @@ import {
   CreditCard,
   FileText,
   FlaskConical,
+  Gauge,
   Key,
   LayoutDashboard,
   ListTodo,
@@ -78,6 +79,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Overview'),
             url: '/dashboard/overview',
             icon: Activity,
+          },
+          {
+            title: t('Group monitoring'),
+            url: '/monitor',
+            icon: Gauge,
           },
           {
             title: t('Dashboard'),

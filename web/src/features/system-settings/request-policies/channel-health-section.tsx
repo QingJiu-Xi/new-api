@@ -100,6 +100,7 @@ const createChannelHealthSchema = (
             MAX_CHANNEL_TEST_CONCURRENCY,
             t('Channel test concurrency must be between 1 and 32')
           ),
+        channel_test_excluded_models: z.string(),
         channel_test_mode: z.enum(channelTestModes),
       }),
     })
@@ -139,6 +140,7 @@ type NormalizedChannelHealthValues = {
   'monitor_setting.auto_test_channel_enabled': boolean
   'monitor_setting.auto_test_channel_minutes': number
   'monitor_setting.channel_test_concurrency': number
+  'monitor_setting.channel_test_excluded_models': string
   'monitor_setting.channel_test_mode': ChannelTestMode
 }
 
@@ -166,6 +168,8 @@ const buildFormDefaults = (
       defaults['monitor_setting.auto_test_channel_minutes'],
     channel_test_concurrency:
       defaults['monitor_setting.channel_test_concurrency'],
+    channel_test_excluded_models:
+      defaults['monitor_setting.channel_test_excluded_models'],
     channel_test_mode: normalizeChannelTestMode(
       defaults['monitor_setting.channel_test_mode']
     ),
@@ -190,6 +194,9 @@ const normalizeDefaults = (
     defaults['monitor_setting.auto_test_channel_minutes'],
   'monitor_setting.channel_test_concurrency':
     defaults['monitor_setting.channel_test_concurrency'],
+  'monitor_setting.channel_test_excluded_models': normalizeLineEndings(
+    defaults['monitor_setting.channel_test_excluded_models'] ?? ''
+  ),
   'monitor_setting.channel_test_mode': normalizeChannelTestMode(
     defaults['monitor_setting.channel_test_mode']
   ),
@@ -213,6 +220,9 @@ const normalizeFormValues = (
     values.monitor_setting.auto_test_channel_minutes,
   'monitor_setting.channel_test_concurrency':
     values.monitor_setting.channel_test_concurrency,
+  'monitor_setting.channel_test_excluded_models': normalizeLineEndings(
+    values.monitor_setting.channel_test_excluded_models
+  ),
   'monitor_setting.channel_test_mode': values.monitor_setting.channel_test_mode,
 })
 
@@ -454,6 +464,29 @@ export function ChannelHealthSection({
                     <FormDescription>
                       {t(
                         'Maximum number of channels tested at the same time (1-32)'
+                      )}
+                    </FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name='monitor_setting.channel_test_excluded_models'
+                render={({ field }) => (
+                  <FormItem className='lg:col-span-2'>
+                    <FormLabel>{t('Excluded probe models')}</FormLabel>
+                    <FormControl>
+                      <Textarea
+                        rows={3}
+                        placeholder={t('One model per line or comma-separated')}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormDescription>
+                      {t(
+                        'Excluded models are skipped by automatic channel checks. Explicit channel test models are skipped too.'
                       )}
                     </FormDescription>
                     <FormMessage />

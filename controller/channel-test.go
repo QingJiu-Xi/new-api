@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -42,6 +43,8 @@ type testResult struct {
 	localErr    error
 	newAPIError *types.NewAPIError
 }
+
+var errNoChannelTestModel = errors.New("no channel test model is available after applying exclusions")
 
 func normalizeChannelTestEndpoint(channel *model.Channel, endpointType string) string {
 	normalized := strings.TrimSpace(endpointType)
@@ -129,17 +132,46 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 	c, _ := gin.CreateTestContext(w)
 
 	testModel = strings.TrimSpace(testModel)
+	excludedModels := operation_setting.GetChannelTestExcludedModels()
+	isExcluded := func(candidate string) bool {
+		return slices.Contains(excludedModels, candidate)
+	}
+	// Automatic checks prefer the channel's explicit model, then the fastest
+	// recently observed configured model, and finally the first configured
+	// model. Exclusions apply at every step so a skipped model is never sent
+	// upstream, including when it is set as the channel test model.
+	if testModel != "" && isExcluded(testModel) {
+		return testResult{localErr: errNoChannelTestModel}
+	}
 	if testModel == "" {
 		if channel.TestModel != nil && *channel.TestModel != "" {
-			testModel = strings.TrimSpace(*channel.TestModel)
-		} else {
+			candidate := strings.TrimSpace(*channel.TestModel)
+			if !isExcluded(candidate) {
+				testModel = candidate
+			}
+		}
+		if testModel == "" {
 			models := channel.GetModels()
-			if len(models) > 0 {
-				testModel = strings.TrimSpace(models[0])
-			}
+			fastest, _ := model.GetFastestPerfModel(
+				channel.GetGroups(),
+				models,
+				excludedModels,
+				time.Now().Add(-7*24*time.Hour).Unix(),
+				time.Now().Unix(),
+			)
+			testModel = strings.TrimSpace(fastest)
 			if testModel == "" {
-				testModel = "gpt-4o-mini"
+				for _, candidate := range models {
+					candidate = strings.TrimSpace(candidate)
+					if candidate != "" && !isExcluded(candidate) {
+						testModel = candidate
+						break
+					}
+				}
 			}
+		}
+		if testModel == "" {
+			return testResult{localErr: errNoChannelTestModel}
 		}
 	}
 
@@ -969,6 +1001,9 @@ func testChannelForHealthCheck(ctx context.Context, channel *model.Channel, test
 	result := testChannel(ctx, channel, testUserID, "", "", shouldUseStreamForAutomaticChannelTest(channel))
 	milliseconds := time.Since(tik).Milliseconds()
 	if ctx.Err() != nil {
+		return summary
+	}
+	if errors.Is(result.localErr, errNoChannelTestModel) {
 		return summary
 	}
 

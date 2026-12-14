@@ -215,6 +215,7 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 			require.NoError(t, db.Migrator().DropTable(&model.PerfMetric{}))
 			require.NoError(t, db.AutoMigrate(&model.PerfMetric{}))
+			require.NoError(t, db.AutoMigrate(&model.Channel{}))
 			versionQuery := "SELECT version()"
 			if dialect.name == "sqlite" {
 				versionQuery = "SELECT sqlite_version()"
@@ -229,12 +230,31 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			// Historical counters remain usable without reclassification or migration.
 			for _, row := range []model.PerfMetric{
 				{ModelName: "test-model", Group: "a", BucketTs: hour, RequestCount: 100, SuccessCount: 100, TotalLatencyMs: 100000, TtftCount: 100, TtftSumMs: 10000, OutputTokens: 200, GenerationMs: 40000},
+				{ModelName: "fast-model", Group: "probe", BucketTs: hour, RequestCount: 10, SuccessCount: 10, TotalLatencyMs: 2000},
+				{ModelName: "excluded-fast", Group: "probe", BucketTs: hour, RequestCount: 10, SuccessCount: 10, TotalLatencyMs: 1000},
 				{ModelName: "test-model", Group: "inactive", BucketTs: hour, RequestCount: 100},
 				{ModelName: "test-model", Group: "a", BucketTs: start - 3600, RequestCount: 100},
 			} {
 				require.NoError(t, model.UpsertPerfMetric(&row))
 			}
 			groups := []string{"a", "b"}
+			require.NoError(t, db.Create(&[]model.Channel{
+				{Id: 101, Name: "healthy", Key: "unused", Status: common.ChannelStatusEnabled, Group: "a,b", TestTime: now.Unix(), ResponseTime: 120},
+				{Id: 102, Name: "disabled", Key: "unused", Status: common.ChannelStatusAutoDisabled, Group: "a", TestTime: now.Unix() - 60},
+				{Id: 103, Name: "manual", Key: "unused", Status: common.ChannelStatusManuallyDisabled, Group: "a", TestTime: now.Unix()},
+				{Id: 104, Name: "untested", Key: "unused", Status: common.ChannelStatusEnabled, Group: "b"},
+			}).Error)
+			probeStats, err := model.GetGroupChannelProbeStats([]string{"a", "b", "hidden"})
+			require.NoError(t, err)
+			assert.Equal(t, model.GroupChannelProbeStats{Channels: 2, TestedChannels: 2, HealthyChannels: 1, Unavailable: 1, LastTestAt: now.Unix(), ResponseTimeTotal: 120, ResponseTimeCount: 1}, probeStats["a"])
+			assert.Equal(t, model.GroupChannelProbeStats{Channels: 2, TestedChannels: 1, HealthyChannels: 1, LastTestAt: now.Unix(), ResponseTimeTotal: 120, ResponseTimeCount: 1}, probeStats["b"])
+			assert.Zero(t, probeStats["hidden"])
+			fastest, err := model.GetFastestPerfModel([]string{"probe"}, []string{"test-model", "fast-model", "excluded-fast"}, []string{"excluded-fast"}, start, now.Unix())
+			require.NoError(t, err)
+			assert.Equal(t, "fast-model", fastest)
+			withoutHistory, err := model.GetFastestPerfModel([]string{"unmeasured"}, []string{"test-model", "fast-model"}, nil, start, now.Unix())
+			require.NoError(t, err)
+			assert.Empty(t, withoutHistory)
 
 			RecordRelayResult(context.Background(), &relaycommon.RelayInfo{OriginModelName: "test-model", UsingGroup: "b", StartTime: now}, types.InitOpenAIError("unknown", 400))
 			businessRejected, err := QuerySummaryAll(24, groups)
@@ -290,6 +310,36 @@ func TestPerformanceAggregationAndFlush(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 98.04, combined.Summary.SuccessRate)
 			assert.Equal(t, 99.01, combined.Models[0].SuccessRate)
+
+			t.Run("group monitor weights models and retains gaps", func(t *testing.T) {
+				hot := &atomicBucket{}
+				hot.add(Sample{Success: true, HasTtft: true, TtftMs: 201, LatencyMs: 1500})
+				key := bucketKey{model: "second-model", group: "a", bucketTs: hour + 60}
+				hotBuckets.Store(key, hot)
+				defer hotBuckets.Delete(key)
+				report, err := QueryGroups(24, []string{"a", "b", "idle"})
+				require.NoError(t, err)
+				require.Len(t, report.Groups, 3)
+				require.NotNil(t, report.Summary)
+				assert.Equal(t, 98.06, report.Summary.SuccessRate)
+				a := report.Groups[0]
+				assert.Equal(t, "a", a.Group)
+				assert.Equal(t, "warning", a.ProbeStatus)
+				assert.Equal(t, []string{"second-model", "test-model"}, a.Models)
+				require.NotNil(t, a.Summary)
+				assert.Equal(t, Summary{SuccessRate: 99.02, AvgLatencyMs: 995, AvgTps: 5}, *a.Summary)
+				assert.Equal(t, int64(101), a.AvgTtftMs)
+				assert.Equal(t, []SuccessRatePoint{{Ts: start - 3600}, {Ts: hour, SuccessRate: 99.02}}, a.Recent)
+				assert.Equal(t, "pending", report.Groups[1].ProbeStatus)
+				assert.Nil(t, report.Groups[2].Summary)
+				encoded, err := common.Marshal(report)
+				require.NoError(t, err)
+				assert.NotContains(t, string(encoded), "request_count")
+				hidden, err := QueryGroups(24, []string{})
+				require.NoError(t, err)
+				assert.Empty(t, hidden.Groups)
+				assert.Nil(t, hidden.Summary)
+			})
 
 			t.Run("recent models are summarized over their status sample hours", func(t *testing.T) {
 				for i := range 26 {

@@ -31,6 +31,29 @@ func GetPerfMetricsSummary(c *gin.Context) {
 	getPerfMetricsSummary(c, usablePerfMetricGroups(c))
 }
 
+// GetGroupMetrics returns only the groups available to the signed-in user.
+// Channel probe details are aggregated before they leave the backend so this
+// endpoint never exposes channel credentials or channel names.
+func GetGroupMetrics(c *gin.Context) {
+	hours, err := strconv.Atoi(c.DefaultQuery("hours", "24"))
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	switch hours {
+	case 24, 168, 360, 720:
+	default:
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		return
+	}
+	result, err := perfmetrics.QueryGroups(hours, usablePerfMetricGroups(c))
+	if err != nil {
+		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to load performance metrics"))
+		return
+	}
+	common.ApiSuccess(c, result)
+}
+
 func GetDashboardPerfMetricsSummary(c *gin.Context) {
 	getPerfMetricsSummary(c, append(lo.Keys(ratio_setting.GetGroupRatioCopy()), "auto"))
 }
